@@ -1,0 +1,225 @@
+package app.pauta.data.repository
+
+import androidx.room.withTransaction
+import app.pauta.data.backup.StartupRecoveryGate
+import app.pauta.data.local.PautaDatabase
+import app.pauta.data.local.toDomain
+import app.pauta.data.local.toEntity
+import app.pauta.domain.model.AbsenceRecord
+import app.pauta.domain.model.AcademicEvent
+import app.pauta.domain.model.AcademicTerm
+import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.CourseOffering
+import app.pauta.domain.model.GradeUnit
+import app.pauta.domain.model.IndicatorSnapshot
+import app.pauta.domain.model.PautaCounts
+import app.pauta.domain.repository.PautaRepository
+import app.pauta.domain.repository.TransactionRunner
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import kotlinx.coroutines.flow.emitAll
+import kotlinx.coroutines.flow.flow
+import kotlinx.coroutines.flow.map
+
+class RoomTransactionRunner(private val db: PautaDatabase) : TransactionRunner {
+    override suspend fun <T> runInTransaction(block: suspend () -> T): T =
+        db.withTransaction { block() }
+}
+
+/**
+ * Repositório Room com barreira de recuperação `StartupRecoveryGate` (padrão Miolo 1.0.0).
+ */
+class RoomPautaRepository(
+    private val db: PautaDatabase,
+    private val recoveryGate: StartupRecoveryGate? = null,
+) : PautaRepository {
+    private val termDao = db.termDao()
+    private val courseDao = db.courseDao()
+    private val unitDao = db.gradeUnitDao()
+    private val scheduleDao = db.scheduleDao()
+    private val absenceDao = db.absenceDao()
+    private val eventDao = db.eventDao()
+    private val indicatorDao = db.indicatorDao()
+
+    override fun observeTerms(): Flow<List<AcademicTerm>> = gatedFlow {
+        termDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeCourses(): Flow<List<CourseOffering>> = gatedFlow {
+        courseDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeCourse(courseId: Long): Flow<CourseOffering?> = gatedFlow {
+        courseDao.observeById(courseId).map { it?.toDomain() }.distinctUntilChanged()
+    }
+
+    override fun observeGradeUnits(courseId: Long): Flow<List<GradeUnit>> = gatedFlow {
+        unitDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeAllGradeUnits(): Flow<List<GradeUnit>> = gatedFlow {
+        unitDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeSchedules(courseId: Long): Flow<List<ClassSchedule>> = gatedFlow {
+        scheduleDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeAllSchedules(): Flow<List<ClassSchedule>> = gatedFlow {
+        scheduleDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeAbsences(courseId: Long): Flow<List<AbsenceRecord>> = gatedFlow {
+        absenceDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeAllAbsences(): Flow<List<AbsenceRecord>> = gatedFlow {
+        absenceDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeEventsForCourse(courseId: Long): Flow<List<AcademicEvent>> = gatedFlow {
+        eventDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeAllEvents(): Flow<List<AcademicEvent>> = gatedFlow {
+        eventDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override fun observeIndicatorSnapshots(): Flow<List<IndicatorSnapshot>> = gatedFlow {
+        indicatorDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
+    }
+
+    override suspend fun getCounts(): PautaCounts {
+        recoveryGate?.awaitReady()
+        return PautaCounts(
+            terms = termDao.count(),
+            courses = courseDao.count(),
+            gradeUnits = unitDao.count(),
+            schedules = scheduleDao.count(),
+            absences = absenceDao.count(),
+            events = eventDao.count(),
+            indicators = indicatorDao.count(),
+        )
+    }
+
+    override suspend fun getTermByCode(code: String): AcademicTerm? {
+        recoveryGate?.awaitReady()
+        return termDao.getByCode(code)?.toDomain()
+    }
+
+    override suspend fun getTerm(id: Long): AcademicTerm? {
+        recoveryGate?.awaitReady()
+        return termDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getCourse(id: Long): CourseOffering? {
+        recoveryGate?.awaitReady()
+        return courseDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getGradeUnit(id: Long): GradeUnit? {
+        recoveryGate?.awaitReady()
+        return unitDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getAbsence(id: Long): AbsenceRecord? {
+        recoveryGate?.awaitReady()
+        return absenceDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getEvent(id: Long): AcademicEvent? {
+        recoveryGate?.awaitReady()
+        return eventDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getCoursesInTerm(termId: Long): List<CourseOffering> {
+        recoveryGate?.awaitReady()
+        return courseDao.getByTerm(termId).map { it.toDomain() }
+    }
+
+    override suspend fun insertTerm(term: AcademicTerm): Long = termDao.insert(term.toEntity())
+    override suspend fun updateTerm(term: AcademicTerm) = termDao.update(term.toEntity())
+    override suspend fun insertCourse(course: CourseOffering): Long = courseDao.insert(course.toEntity())
+    override suspend fun updateCourse(course: CourseOffering) = courseDao.update(course.toEntity())
+    override suspend fun deleteCourse(courseId: Long) = courseDao.deleteById(courseId)
+    override suspend fun insertGradeUnits(units: List<GradeUnit>) = unitDao.insertAll(units.map { it.toEntity() })
+    override suspend fun updateGradeUnit(unit: GradeUnit) = unitDao.update(unit.toEntity())
+    override suspend fun insertSchedule(schedule: ClassSchedule): Long = scheduleDao.insert(schedule.toEntity())
+    override suspend fun deleteSchedule(scheduleId: Long) = scheduleDao.deleteById(scheduleId)
+    override suspend fun insertAbsence(absence: AbsenceRecord): Long = absenceDao.insert(absence.toEntity())
+    override suspend fun deleteAbsence(absenceId: Long) = absenceDao.deleteById(absenceId)
+    override suspend fun insertEvent(event: AcademicEvent): Long = eventDao.insert(event.toEntity())
+    override suspend fun updateEvent(event: AcademicEvent) = eventDao.update(event.toEntity())
+    override suspend fun deleteEvent(eventId: Long) = eventDao.deleteById(eventId)
+
+    override suspend fun getAllTerms(): List<AcademicTerm> {
+        recoveryGate?.awaitReady()
+        return termDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllCourses(): List<CourseOffering> {
+        recoveryGate?.awaitReady()
+        return courseDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllGradeUnits(): List<GradeUnit> {
+        recoveryGate?.awaitReady()
+        return unitDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllSchedules(): List<ClassSchedule> {
+        recoveryGate?.awaitReady()
+        return scheduleDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllAbsences(): List<AbsenceRecord> {
+        recoveryGate?.awaitReady()
+        return absenceDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllEvents(): List<AcademicEvent> {
+        recoveryGate?.awaitReady()
+        return eventDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getAllIndicatorSnapshots(): List<IndicatorSnapshot> {
+        recoveryGate?.awaitReady()
+        return indicatorDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun replaceAllData(
+        terms: List<AcademicTerm>,
+        courses: List<CourseOffering>,
+        gradeUnits: List<GradeUnit>,
+        schedules: List<ClassSchedule>,
+        absences: List<AbsenceRecord>,
+        events: List<AcademicEvent>,
+        indicators: List<IndicatorSnapshot>,
+    ) {
+        db.withTransaction {
+            eventDao.deleteAll()
+            absenceDao.deleteAll()
+            scheduleDao.deleteAll()
+            unitDao.deleteAll()
+            courseDao.deleteAll()
+            termDao.deleteAll()
+            indicatorDao.deleteAll()
+
+            if (terms.isNotEmpty()) termDao.insertAll(terms.map { it.toEntity() })
+            if (courses.isNotEmpty()) courseDao.insertAll(courses.map { it.toEntity() })
+            if (gradeUnits.isNotEmpty()) unitDao.insertAll(gradeUnits.map { it.toEntity() })
+            if (schedules.isNotEmpty()) scheduleDao.insertAll(schedules.map { it.toEntity() })
+            if (absences.isNotEmpty()) absenceDao.insertAll(absences.map { it.toEntity() })
+            if (events.isNotEmpty()) eventDao.insertAll(events.map { it.toEntity() })
+            if (indicators.isNotEmpty()) indicatorDao.insertAll(indicators.map { it.toEntity() })
+        }
+    }
+
+    private fun <T> gatedFlow(source: () -> Flow<T>): Flow<T> {
+        val gate = recoveryGate ?: return source()
+        return flow {
+            gate.awaitReady()
+            emitAll(source())
+        }
+    }
+}

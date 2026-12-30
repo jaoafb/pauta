@@ -1,0 +1,403 @@
+package app.pauta.ui.home
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.heading
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.pauta.R
+import app.pauta.domain.model.AgendaItemKind
+import app.pauta.domain.model.DayScheduleItem
+import app.pauta.ui.common.PautaFormatters
+import app.pauta.ui.components.LocalPautaBottomBarPadding
+import app.pauta.ui.components.PautaPrimaryButton
+import app.pauta.ui.components.PautaRootHeader
+import app.pauta.ui.components.PautaSecondaryButton
+import app.pauta.ui.theme.PautaDimens
+import app.pauta.ui.theme.PautaTextStyles
+import app.pauta.ui.theme.PautaTheme
+
+@Composable
+fun HomeRoute(
+    viewModel: HomeViewModel,
+    onOpenCourse: (Long) -> Unit,
+    onAddCourse: () -> Unit,
+    onOpenPreferences: () -> Unit,
+    onOpenBackup: () -> Unit,
+    onOpenCalendar: () -> Unit,
+) {
+    val state by viewModel.uiState.collectAsStateWithLifecycle()
+    val agenda = state.agenda ?: return
+    val colors = PautaTheme.colors
+    val bottomPadding = LocalPautaBottomBarPadding.current
+
+    LazyColumn(
+        contentPadding = PaddingValues(bottom = bottomPadding + PautaDimens.Space24),
+        modifier = Modifier
+            .fillMaxSize()
+            .background(colors.surfaceBackground),
+    ) {
+        item {
+            PautaRootHeader(
+                contextLabel = PautaFormatters.formatTodayHeader(agenda.date),
+                title = "Hoje",
+                subtitle = agenda.activeTermCode,
+                showPreferencesButton = true,
+                onOpenPreferences = onOpenPreferences,
+            )
+            Spacer(modifier = Modifier.height(PautaDimens.Space24))
+        }
+
+        if (!agenda.hasAnyCourses) {
+            item {
+                FirstAccessCard(
+                    onAddCourse = onAddCourse,
+                    onOpenBackup = onOpenBackup,
+                    modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                )
+            }
+        } else if (agenda.nextClass == null && agenda.laterToday.isEmpty()) {
+            item {
+                FreeDayCard(
+                    modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                )
+            }
+        } else {
+            agenda.nextClass?.let { next ->
+                item {
+                    NextClassCard(
+                        item = next,
+                        onClick = { next.courseId?.let(onOpenCourse) },
+                        modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                    )
+                    Spacer(modifier = Modifier.height(PautaDimens.Space24))
+                }
+            }
+
+            if (agenda.laterToday.isNotEmpty()) {
+                item {
+                    Text(
+                        text = if (agenda.nextClass != null) "Depois, hoje" else "Hoje",
+                        style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
+                        modifier = Modifier
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .semantics { heading() },
+                    )
+                    Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                }
+                items(agenda.laterToday, key = { it.key }) { item ->
+                    TodayAgendaRow(
+                        item = item,
+                        onClick = {
+                            if (item.courseId != null) onOpenCourse(item.courseId) else onOpenCalendar()
+                        },
+                        modifier = Modifier
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .padding(bottom = PautaDimens.Space12),
+                    )
+                }
+            }
+        }
+
+        if (agenda.upcomingAssessments.isNotEmpty()) {
+            item {
+                Spacer(modifier = Modifier.height(PautaDimens.Space16))
+                Text(
+                    text = if (!agenda.hasAnyCourses || (agenda.nextClass == null && agenda.laterToday.isEmpty())) {
+                        "Próximos compromissos"
+                    } else {
+                        "Em breve"
+                    },
+                    style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
+                    modifier = Modifier
+                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                        .semantics { heading() },
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+            }
+            items(agenda.upcomingAssessments, key = { it.key }) { assessment ->
+                UpcomingAssessmentCard(
+                    item = assessment,
+                    onClick = {
+                        if (assessment.courseId != null) onOpenCourse(assessment.courseId) else onOpenCalendar()
+                    },
+                    modifier = Modifier
+                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                        .padding(bottom = PautaDimens.Space12),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun FirstAccessCard(
+    onAddCourse: () -> Unit,
+    onOpenBackup: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PautaDimens.Radius28))
+            .background(colors.surfaceElevated)
+            .padding(PautaDimens.Space24),
+    ) {
+        Text(
+            text = "Comece seu\nsemestre",
+            style = PautaTextStyles.TitleSection28.copy(color = colors.textPrimary),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
+        Text(
+            text = "Cadastre suas disciplinas ou restaure um backup local para organizar o período.",
+            style = PautaTextStyles.Body16.copy(color = colors.textSecondary),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space24))
+        PautaPrimaryButton(
+            text = "Cadastrar disciplina",
+            onClick = onAddCourse,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
+        PautaSecondaryButton(
+            text = "Backup e restauração",
+            onClick = onOpenBackup,
+            modifier = Modifier.fillMaxWidth(),
+        )
+    }
+}
+
+@Composable
+private fun FreeDayCard(modifier: Modifier = Modifier) {
+    val colors = PautaTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PautaDimens.Radius28))
+            .background(colors.surfaceElevated)
+            .padding(PautaDimens.Space24),
+    ) {
+        Text(
+            text = "Seu dia está livre",
+            style = PautaTextStyles.TitleSection28.copy(color = colors.textPrimary),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space8))
+        Text(
+            text = "Nenhuma aula, estudo ou compromisso agendado para hoje.",
+            style = PautaTextStyles.Body16.copy(color = colors.textSecondary),
+        )
+    }
+}
+
+/**
+ * Cartão de destaque "Próxima aula" em `highlightPeach` com texto `textOnPastel` (#173134)
+ * em ambos os temas claro e escuro, conforme regra crítica de contraste do Figma.
+ */
+@Composable
+private fun NextClassCard(
+    item: DayScheduleItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    Column(
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PautaDimens.Radius28))
+            .background(colors.highlightPeach)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(PautaDimens.Space24),
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8),
+        ) {
+            Icon(
+                painter = painterResource(R.drawable.ic_schedule),
+                contentDescription = null,
+                tint = colors.textOnPastel,
+                modifier = Modifier.size(20.dp),
+            )
+            val timeRange = buildString {
+                item.startTime?.let { append(PautaFormatters.formatTime(it)) }
+                item.endTime?.let {
+                    append(" até ")
+                    append(PautaFormatters.formatTime(it))
+                }
+            }
+            Text(
+                text = timeRange.ifBlank { "Hoje" },
+                style = PautaTextStyles.Label16.copy(color = colors.textOnPastel),
+            )
+        }
+        Spacer(modifier = Modifier.height(PautaDimens.Space16))
+        Text(
+            text = "Próxima aula",
+            style = PautaTextStyles.Label14.copy(color = colors.textOnPastel.copy(alpha = 0.8f)),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space4))
+        Text(
+            text = item.title,
+            style = PautaTextStyles.TitleSection28.copy(color = colors.textOnPastel),
+        )
+        if (!item.location.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(PautaDimens.Space12))
+            Text(
+                text = item.location,
+                style = PautaTextStyles.Body16.copy(color = colors.textOnPastel.copy(alpha = 0.9f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun TodayAgendaRow(
+    item: DayScheduleItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    val containerColor = when (item.kind) {
+        AgendaItemKind.CLASS -> colors.categoryClass
+        AgendaItemKind.STUDY -> colors.categoryStudy
+        AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.categoryAssessment
+        else -> colors.surfaceElevated
+    }
+    val contentColor = when (item.kind) {
+        AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.textOnPastel
+        else -> colors.textPrimary
+    }
+    val kindLabel = when (item.kind) {
+        AgendaItemKind.CLASS -> "Aula"
+        AgendaItemKind.STUDY -> "Estudo"
+        AgendaItemKind.ASSESSMENT_EXAM -> "Prova"
+        AgendaItemKind.ASSESSMENT_WORK -> "Trabalho"
+        AgendaItemKind.ACADEMIC_COMMITMENT -> "Compromisso"
+        AgendaItemKind.INSTITUTIONAL -> "Institucional"
+    }
+
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PautaDimens.Radius20))
+            .background(containerColor)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(PautaDimens.Space16),
+    ) {
+        Column(modifier = Modifier.width(64.dp)) {
+            if (item.isAllDay) {
+                Text(
+                    text = "Dia\ninteiro",
+                    style = PautaTextStyles.Label14.copy(color = contentColor),
+                )
+            } else {
+                item.startTime?.let {
+                    Text(
+                        text = PautaFormatters.formatTime(it),
+                        style = PautaTextStyles.Label16.copy(color = contentColor),
+                    )
+                }
+                item.endTime?.let {
+                    Text(
+                        text = PautaFormatters.formatTime(it),
+                        style = PautaTextStyles.Caption13.copy(color = contentColor.copy(alpha = 0.78f)),
+                    )
+                }
+            }
+        }
+        Spacer(modifier = Modifier.width(PautaDimens.Space12))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = PautaTextStyles.Label16.copy(color = contentColor),
+            )
+            val meta = listOfNotNull(kindLabel, item.location).joinToString(" · ")
+            Text(
+                text = meta,
+                style = PautaTextStyles.Body14.copy(color = contentColor.copy(alpha = 0.82f)),
+            )
+        }
+    }
+}
+
+@Composable
+private fun UpcomingAssessmentCard(
+    item: DayScheduleItem,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        modifier = modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(PautaDimens.Radius24))
+            .background(colors.categoryAssessment)
+            .clickable(role = Role.Button, onClick = onClick)
+            .padding(PautaDimens.Space16),
+    ) {
+        Column(
+            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier.width(56.dp),
+        ) {
+            Text(
+                text = item.date.dayOfMonth.toString().padStart(2, '0'),
+                style = PautaTextStyles.TitleCard24.copy(color = colors.textOnPastel),
+            )
+            Text(
+                text = PautaFormatters.formatMonthAbbrev(item.date),
+                style = PautaTextStyles.Caption13.copy(color = colors.textOnPastel.copy(alpha = 0.85f)),
+            )
+        }
+        Spacer(modifier = Modifier.width(PautaDimens.Space12))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = item.title,
+                style = PautaTextStyles.Label16.copy(color = colors.textOnPastel),
+            )
+            val secondary = listOfNotNull(
+                item.subtitle,
+                item.startTime?.let(PautaFormatters::formatTime),
+            ).joinToString(" · ")
+            if (secondary.isNotBlank()) {
+                Text(
+                    text = secondary,
+                    style = PautaTextStyles.Body14.copy(color = colors.textOnPastel.copy(alpha = 0.85f)),
+                )
+            }
+        }
+        Icon(
+            painter = painterResource(R.drawable.ic_chevron_right),
+            contentDescription = null,
+            tint = colors.textOnPastel,
+            modifier = Modifier.size(22.dp),
+        )
+    }
+}
