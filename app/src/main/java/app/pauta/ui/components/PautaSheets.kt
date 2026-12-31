@@ -233,9 +233,14 @@ fun PautaModalSheet(
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
             window.statusBarColor = AndroidColor.TRANSPARENT
             window.navigationBarColor = AndroidColor.TRANSPARENT
-            val controllerCompat = WindowCompat.getInsetsController(window, dialogView)
-            controllerCompat.isAppearanceLightStatusBars = !colors.isDark
-            controllerCompat.isAppearanceLightNavigationBars = !colors.isDark
+            val applyDialogBars = {
+                val controllerCompat = WindowCompat.getInsetsController(window, window.decorView)
+                // Topo sempre tem scrim escuro de 47%: ícones claros mantêm contraste em ambos os temas.
+                controllerCompat.isAppearanceLightStatusBars = false
+                controllerCompat.isAppearanceLightNavigationBars = !colors.isDark
+            }
+            applyDialogBars()
+            dialogView.post { applyDialogBars() }
         }
 
         val dialogStatusTopPx = WindowInsets.statusBars.getTop(density)
@@ -348,14 +353,15 @@ fun PautaModalSheet(
                 }
                 Spacer(modifier = Modifier.height(PautaDimens.Space16))
 
-                // Corpo rolável com respiro garantido acima da barra de gestos / teclado.
+                // Corpo rolável recortado acima da barra de gestos / teclado.
                 Column(
                     modifier = Modifier
                         .weight(1f, fill = false)
+                        .padding(bottom = safeBottomDp)
                         .clipToBounds()
                         .verticalScroll(rememberScrollState())
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .padding(bottom = safeBottomDp + PautaDimens.Space24),
+                        .padding(bottom = PautaDimens.Space24),
                 ) {
                     content(controller)
                 }

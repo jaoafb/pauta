@@ -76,6 +76,34 @@ enum class ThemeMode(val label: String) {
     DARK("Escuro"),
 }
 
+enum class UfrnCampus(val label: String) {
+    NATAL("Natal (Central)"),
+    CAICO("Caicó"),
+    CURRAIS_NOVOS("Currais Novos"),
+    MACAIBA("Macaíba"),
+    SANTA_CRUZ("Santa Cruz"),
+}
+
+enum class InstitutionalEventCategory(val label: String) {
+    TERM_BOUNDARY("Período letivo"),
+    ENROLLMENT("Matrícula"),
+    ACADEMIC_DEADLINE("Prazo acadêmico"),
+    HOLIDAY("Feriado / Suspensão"),
+    RECESS("Recesso"),
+}
+
+enum class RecurrenceEditScope {
+    SINGLE_OCCURRENCE,
+    ENTIRE_SERIES,
+}
+
+enum class RequiredGradeStatus {
+    ALREADY_MET,
+    ACHIEVABLE,
+    BLOCKED_BY_MIN_UNIT,
+    IMPOSSIBLE,
+}
+
 data class AcademicTerm(
     val id: Long = 0L,
     val code: String,
@@ -154,6 +182,50 @@ data class AcademicEvent(
     val origin: DataOrigin = DataOrigin.MANUAL,
     val createdAt: Instant,
     val updatedAt: Instant,
+    val recurrenceGroupId: String? = null,
+    val recurrenceDaysMask: String? = null,
+    val recurrenceUntil: LocalDate? = null,
+    val isRecurrenceException: Boolean = false,
+)
+
+data class InstitutionalCalendarMeta(
+    val calendarVersion: String,
+    val sourceTitle: String,
+    val sourceResolution: String,
+    val sourcePublication: String,
+    val referencePeriod: String,
+    val campus: UfrnCampus,
+    val verifiedAt: LocalDate,
+)
+
+data class InstitutionalCalendarEvent(
+    val id: String,
+    val calendarVersion: String,
+    val termCode: String?,
+    val category: InstitutionalEventCategory,
+    val title: String,
+    val startDate: LocalDate,
+    val endDate: LocalDate? = null,
+    val campus: UfrnCampus? = null,
+    val suspendsClasses: Boolean = false,
+    val description: String? = null,
+)
+
+data class OfficialTermBounds(
+    val termCode: String,
+    val startDate: LocalDate,
+    val endDate: LocalDate,
+    val finalConsolidationDate: LocalDate,
+    val recessStartDate: LocalDate,
+    val recessEndDate: LocalDate,
+)
+
+data class ScheduleConflict(
+    val date: LocalDate,
+    val kind: AgendaItemKind,
+    val title: String,
+    val startTime: LocalTime,
+    val endTime: LocalTime?,
 )
 
 data class IndicatorSnapshot(
@@ -199,6 +271,38 @@ data class MakeupSimulationResult(
     val meetsPostMakeupApproval: Boolean,
 )
 
+data class SimulatedUnitInput(
+    val unitNumber: Int,
+    val label: String,
+    val realScore: BigDecimal?,
+    val simulatedScore: BigDecimal?,
+    val weight: BigDecimal?,
+)
+
+data class RequiredGradeGuidance(
+    val desiredAverage: BigDecimal,
+    val status: RequiredGradeStatus,
+    val requiredPerUnit: BigDecimal?,
+    val minUnitConstraintApplied: Boolean,
+    val blockingUnitLabel: String?,
+    val blockingUnitScore: BigDecimal?,
+    val remainingUnitsCount: Int,
+)
+
+data class GradeSimulationResult(
+    val projectedAverage: BigDecimal?,
+    val usesEqualWeights: Boolean,
+    val filledUnitsCount: Int,
+    val totalUnitsCount: Int,
+    val meetsDirectApproval: Boolean?,
+    val eligibleForMakeup: Boolean?,
+    val blockedByAttendance: Boolean,
+    val guidance: RequiredGradeGuidance?,
+    val makeupRequiredScore: BigDecimal?,
+    val makeupPossible: Boolean,
+    val makeupSimulation: MakeupSimulationResult?,
+)
+
 data class CourseDetails(
     val course: CourseOffering,
     val term: AcademicTerm,
@@ -231,6 +335,9 @@ data class DayScheduleItem(
     val location: String?,
     val courseId: Long?,
     val eventId: Long?,
+    val recurrenceGroupId: String? = null,
+    val institutionalCategory: InstitutionalEventCategory? = null,
+    val isRecurrenceException: Boolean = false,
 )
 
 data class HomeAgenda(

@@ -10,7 +10,9 @@ import app.pauta.domain.model.DataOrigin
 import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
 import app.pauta.domain.model.AcademicIndicatorType
+import app.pauta.domain.model.InstitutionalEventCategory
 import app.pauta.domain.model.TermStatus
+import app.pauta.domain.model.UfrnCampus
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
@@ -143,7 +145,11 @@ data class AbsenceRecordEntity(
             onDelete = ForeignKey.SET_NULL,
         ),
     ],
-    indices = [Index(value = ["course_id"]), Index(value = ["date"])],
+    indices = [
+        Index(value = ["course_id"]),
+        Index(value = ["date"]),
+        Index(value = ["recurrence_group_id"]),
+    ],
 )
 data class AcademicEventEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -162,6 +168,42 @@ data class AcademicEventEntity(
     val origin: DataOrigin,
     @ColumnInfo(name = "created_at") val createdAt: Instant,
     @ColumnInfo(name = "updated_at") val updatedAt: Instant,
+    @ColumnInfo(name = "recurrence_group_id") val recurrenceGroupId: String? = null,
+    @ColumnInfo(name = "recurrence_days_mask") val recurrenceDaysMask: String? = null,
+    @ColumnInfo(name = "recurrence_until") val recurrenceUntil: LocalDate? = null,
+    @ColumnInfo(name = "is_recurrence_exception", defaultValue = "0") val isRecurrenceException: Boolean = false,
+)
+
+@Entity(tableName = "institutional_calendar_meta")
+data class InstitutionalCalendarMetaEntity(
+    @PrimaryKey val id: Int = 1,
+    @ColumnInfo(name = "calendar_version") val calendarVersion: String,
+    @ColumnInfo(name = "source_title") val sourceTitle: String,
+    @ColumnInfo(name = "source_resolution") val sourceResolution: String,
+    @ColumnInfo(name = "source_publication") val sourcePublication: String,
+    @ColumnInfo(name = "reference_period") val referencePeriod: String,
+    val campus: UfrnCampus,
+    @ColumnInfo(name = "verified_at") val verifiedAt: LocalDate,
+)
+
+@Entity(
+    tableName = "institutional_events",
+    indices = [
+        Index(value = ["start_date"]),
+        Index(value = ["term_code"]),
+    ],
+)
+data class InstitutionalEventEntity(
+    @PrimaryKey val id: String,
+    @ColumnInfo(name = "calendar_version") val calendarVersion: String,
+    @ColumnInfo(name = "term_code") val termCode: String?,
+    val category: InstitutionalEventCategory,
+    val title: String,
+    @ColumnInfo(name = "start_date") val startDate: LocalDate,
+    @ColumnInfo(name = "end_date") val endDate: LocalDate?,
+    val campus: UfrnCampus?,
+    @ColumnInfo(name = "suspends_classes") val suspendsClasses: Boolean,
+    val description: String?,
 )
 
 @Entity(

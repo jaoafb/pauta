@@ -6,7 +6,9 @@ import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DataOrigin
 import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
+import app.pauta.domain.model.InstitutionalEventCategory
 import app.pauta.domain.model.TermStatus
+import app.pauta.domain.model.UfrnCampus
 import java.math.BigDecimal
 import java.time.DayOfWeek
 import java.time.Instant
@@ -47,4 +49,12 @@ class Converters {
     @TypeConverter fun fromIndicatorType(value: AcademicIndicatorType?): String? = value?.name
     @TypeConverter fun toIndicatorType(value: String?): AcademicIndicatorType? =
         value?.let(AcademicIndicatorType::valueOf)
+
+    @TypeConverter fun fromUfrnCampus(value: UfrnCampus?): String? = value?.name
+    @TypeConverter fun toUfrnCampus(value: String?): UfrnCampus? =
+        value?.let(UfrnCampus::valueOf)
+
+    @TypeConverter fun fromInstitutionalEventCategory(value: InstitutionalEventCategory?): String? = value?.name
+    @TypeConverter fun toInstitutionalEventCategory(value: String?): InstitutionalEventCategory? =
+        value?.let(InstitutionalEventCategory::valueOf)
 }

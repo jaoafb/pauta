@@ -34,6 +34,7 @@ fun PautaRootHeader(
     subtitle: String? = null,
     showPreferencesButton: Boolean = false,
     onOpenPreferences: () -> Unit = {},
+    topTrailing: (@Composable () -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
@@ -62,7 +63,9 @@ fun PautaRootHeader(
                     style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
                 )
             }
-            if (showPreferencesButton) {
+            if (topTrailing != null) {
+                topTrailing()
+            } else if (showPreferencesButton) {
                 PautaIconButton(
                     iconRes = R.drawable.ic_settings,
                     contentDescription = "Preferências",

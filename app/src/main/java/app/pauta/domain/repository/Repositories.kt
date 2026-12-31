@@ -7,8 +7,11 @@ import app.pauta.domain.model.ClassSchedule
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.IndicatorSnapshot
+import app.pauta.domain.model.InstitutionalCalendarEvent
+import app.pauta.domain.model.InstitutionalCalendarMeta
 import app.pauta.domain.model.PautaCounts
 import app.pauta.domain.model.ThemeMode
+import app.pauta.domain.model.UfrnCampus
 import app.pauta.domain.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -30,6 +33,8 @@ interface PautaRepository {
     fun observeEventsForCourse(courseId: Long): Flow<List<AcademicEvent>>
     fun observeAllEvents(): Flow<List<AcademicEvent>>
     fun observeIndicatorSnapshots(): Flow<List<IndicatorSnapshot>>
+    fun observeInstitutionalMeta(): Flow<InstitutionalCalendarMeta?>
+    fun observeInstitutionalEvents(): Flow<List<InstitutionalCalendarEvent>>
 
     suspend fun getCounts(): PautaCounts
     suspend fun getTermByCode(code: String): AcademicTerm?
@@ -38,8 +43,11 @@ interface PautaRepository {
     suspend fun getGradeUnit(id: Long): GradeUnit?
     suspend fun getAbsence(id: Long): AbsenceRecord?
     suspend fun getEvent(id: Long): AcademicEvent?
+    suspend fun getEventsByRecurrenceGroup(groupId: String): List<AcademicEvent>
     suspend fun getCoursesInTerm(termId: Long): List<CourseOffering>
     suspend fun getSchedulesForCourse(courseId: Long): List<ClassSchedule>
+    suspend fun getInstitutionalMeta(): InstitutionalCalendarMeta?
+    suspend fun getInstitutionalEvents(): List<InstitutionalCalendarEvent>
 
     suspend fun insertTerm(term: AcademicTerm): Long
     suspend fun updateTerm(term: AcademicTerm)
@@ -51,10 +59,18 @@ interface PautaRepository {
     suspend fun insertSchedule(schedule: ClassSchedule): Long
     suspend fun deleteSchedule(scheduleId: Long)
     suspend fun insertAbsence(absence: AbsenceRecord): Long
+    suspend fun updateAbsence(absence: AbsenceRecord)
     suspend fun deleteAbsence(absenceId: Long)
     suspend fun insertEvent(event: AcademicEvent): Long
     suspend fun updateEvent(event: AcademicEvent)
     suspend fun deleteEvent(eventId: Long)
+    suspend fun deleteEventsByRecurrenceGroup(groupId: String)
+
+    suspend fun replaceInstitutionalCalendar(
+        meta: InstitutionalCalendarMeta,
+        events: List<InstitutionalCalendarEvent>,
+    )
+    suspend fun updateInstitutionalCampus(campus: UfrnCampus)
 
     suspend fun getAllTerms(): List<AcademicTerm>
     suspend fun getAllCourses(): List<CourseOffering>

@@ -12,6 +12,9 @@ import app.pauta.data.local.entity.ClassScheduleEntity
 import app.pauta.data.local.entity.CourseOfferingEntity
 import app.pauta.data.local.entity.GradeUnitEntity
 import app.pauta.data.local.entity.IndicatorSnapshotEntity
+import app.pauta.data.local.entity.InstitutionalCalendarMetaEntity
+import app.pauta.data.local.entity.InstitutionalEventEntity
+import app.pauta.domain.model.UfrnCampus
 import kotlinx.coroutines.flow.Flow
 
 @Dao
@@ -160,6 +163,9 @@ interface AbsenceRecordDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<AbsenceRecordEntity>)
 
+    @Update
+    suspend fun update(entity: AbsenceRecordEntity)
+
     @Query("DELETE FROM absence_records WHERE id = :id")
     suspend fun deleteById(id: Long)
 
@@ -180,6 +186,12 @@ interface AcademicEventDao {
 
     @Query("SELECT * FROM academic_events WHERE id = :id LIMIT 1")
     suspend fun getById(id: Long): AcademicEventEntity?
+
+    @Query("SELECT * FROM academic_events WHERE recurrence_group_id = :groupId ORDER BY date ASC, start_time ASC, id ASC")
+    suspend fun getByRecurrenceGroup(groupId: String): List<AcademicEventEntity>
+
+    @Query("DELETE FROM academic_events WHERE recurrence_group_id = :groupId")
+    suspend fun deleteByRecurrenceGroup(groupId: String)
 
     @Query("SELECT COUNT(*) FROM academic_events")
     suspend fun count(): Int
@@ -216,4 +228,31 @@ interface IndicatorSnapshotDao {
 
     @Query("DELETE FROM indicator_snapshots")
     suspend fun deleteAll()
+}
+
+@Dao
+interface InstitutionalCalendarDao {
+    @Query("SELECT * FROM institutional_calendar_meta WHERE id = 1 LIMIT 1")
+    fun observeMeta(): Flow<InstitutionalCalendarMetaEntity?>
+
+    @Query("SELECT * FROM institutional_calendar_meta WHERE id = 1 LIMIT 1")
+    suspend fun getMeta(): InstitutionalCalendarMetaEntity?
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMeta(meta: InstitutionalCalendarMetaEntity)
+
+    @Query("UPDATE institutional_calendar_meta SET campus = :campus WHERE id = 1")
+    suspend fun updateCampus(campus: UfrnCampus)
+
+    @Query("SELECT * FROM institutional_events ORDER BY start_date ASC, title ASC")
+    fun observeEvents(): Flow<List<InstitutionalEventEntity>>
+
+    @Query("SELECT * FROM institutional_events ORDER BY start_date ASC, title ASC")
+    suspend fun getEvents(): List<InstitutionalEventEntity>
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertEvents(events: List<InstitutionalEventEntity>)
+
+    @Query("DELETE FROM institutional_events")
+    suspend fun deleteAllEvents()
 }

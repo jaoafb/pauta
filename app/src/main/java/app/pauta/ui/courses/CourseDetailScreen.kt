@@ -56,6 +56,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pauta.R
 import app.pauta.domain.model.AbsenceRecord
+import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.EventType
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.rules.AcademicCalculator
@@ -100,8 +101,13 @@ fun CourseDetailRoute(
     val context = LocalContext.current
 
     var editingUnit by remember { mutableStateOf<GradeUnit?>(null) }
+    var showSimulatorSheet by remember { mutableStateOf(false) }
     var showAbsenceSheet by remember { mutableStateOf(false) }
+    var editingAbsence by remember { mutableStateOf<AbsenceRecord?>(null) }
+    var pendingDeleteAbsence by remember { mutableStateOf<AbsenceRecord?>(null) }
     var showAssessmentSheet by remember { mutableStateOf(false) }
+    var editingAssessment by remember { mutableStateOf<AcademicEvent?>(null) }
+    var pendingDeleteEvent by remember { mutableStateOf<AcademicEvent?>(null) }
     var showScheduleSheet by remember { mutableStateOf(false) }
     var showMetadataSheet by remember { mutableStateOf(false) }
     var showDeleteConfirm by remember { mutableStateOf(false) }
@@ -164,6 +170,36 @@ fun CourseDetailRoute(
                     )
                     if (result == SnackbarResult.ActionPerformed) {
                         viewModel.undoAbsence(event.absenceId)
+                    }
+                }
+                is CourseDetailFeedback.AbsenceDeleted -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Falta removida",
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreAbsence(event.snapshot)
+                    }
+                }
+                is CourseDetailFeedback.AbsenceUpdated -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Falta atualizada",
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.undoAbsenceUpdate(event.previous)
+                    }
+                }
+                is CourseDetailFeedback.EventDeleted -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = "Avaliação removida",
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreEvent(event.snapshot)
                     }
                 }
                 is CourseDetailFeedback.Message -> {
@@ -312,11 +348,22 @@ fun CourseDetailRoute(
                             .background(colors.surfaceElevated)
                             .padding(PautaDimens.Space24),
                     ) {
-                        Text(
-                            text = "Notas",
-                            style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
-                            modifier = Modifier.semantics { heading() },
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Text(
+                                text = "Notas",
+                                style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
+                                modifier = Modifier.semantics { heading() },
+                            )
+                            PautaTextButton(
+                                text = "Simular média",
+                                onClick = { showSimulatorSheet = true },
+                                color = colors.actionAccent,
+                            )
+                        }
                         Spacer(modifier = Modifier.height(PautaDimens.Space12))
                         Row(
                             verticalAlignment = Alignment.Bottom,
@@ -381,10 +428,18 @@ fun CourseDetailRoute(
                                     }
                                     .padding(horizontal = PautaDimens.Space8),
                             ) {
-                                Text(
-                                    text = unit.label,
-                                    style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
-                                )
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = unit.label,
+                                        style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
+                                    )
+                                    unit.weight?.let { w ->
+                                        Text(
+                                            text = "Peso ${w.stripTrailingZeros().toPlainString().replace('.', ',')}",
+                                            style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
+                                        )
+                                    }
+                                }
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
                                     horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8),
@@ -569,17 +624,29 @@ fun CourseDetailRoute(
                                     horizontalArrangement = Arrangement.SpaceBetween,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .heightIn(min = PautaDimens.TouchTarget),
+                                        .heightIn(min = PautaDimens.TouchTarget)
+                                        .clip(RoundedCornerShape(PautaDimens.Radius16))
+                                        .clickable(role = Role.Button) { editingAbsence = record }
+                                        .padding(horizontal = PautaDimens.Space4),
                                 ) {
-                                    Text(
-                                        text = "${PautaFormatters.formatShortDate(record.date)} · ${record.hoursCount} h-aula",
-                                        style = PautaTextStyles.Body14.copy(color = colors.textPrimary),
-                                        modifier = Modifier.weight(1f),
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "${PautaFormatters.formatShortDate(record.date)} · ${record.hoursCount} h-aula",
+                                            style = PautaTextStyles.Body14.copy(color = colors.textPrimary),
+                                        )
+                                        if (!record.note.isNullOrBlank()) {
+                                            Text(
+                                                text = record.note,
+                                                style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                            )
+                                        }
+                                    }
                                     PautaIconButton(
                                         iconRes = R.drawable.ic_close,
                                         contentDescription = "Remover falta de ${PautaFormatters.formatShortDate(record.date)}",
-                                        onClick = { viewModel.deleteAbsence(record.id) },
+                                        onClick = { pendingDeleteAbsence = record },
                                         tint = colors.textSecondary,
                                     )
                                 }
@@ -634,6 +701,7 @@ fun CourseDetailRoute(
                                             .fillMaxWidth()
                                             .clip(RoundedCornerShape(PautaDimens.Radius16))
                                             .background(colors.categoryAssessment)
+                                            .clickable(role = Role.Button) { editingAssessment = event }
                                             .padding(horizontal = PautaDimens.Space16, vertical = PautaDimens.Space12),
                                     ) {
                                         Column(modifier = Modifier.weight(1f)) {
@@ -642,6 +710,9 @@ fun CourseDetailRoute(
                                                 style = PautaTextStyles.Label16.copy(color = colors.textOnPastel),
                                             )
                                             val sub = buildString {
+                                                append(if (event.type == EventType.ASSESSMENT_WORK) "Trabalho" else "Prova")
+                                                event.unitNumber?.let { append(" · U$it") }
+                                                append(" · ")
                                                 append(PautaFormatters.formatShortDate(event.date))
                                                 event.startTime?.let {
                                                     append(" · ")
@@ -656,7 +727,7 @@ fun CourseDetailRoute(
                                         PautaIconButton(
                                             iconRes = R.drawable.ic_close,
                                             contentDescription = "Remover ${event.title}",
-                                            onClick = { viewModel.deleteEvent(event.id) },
+                                            onClick = { pendingDeleteEvent = event },
                                             tint = colors.textOnPastel,
                                         )
                                     }
@@ -730,10 +801,13 @@ fun CourseDetailRoute(
         }
     }
 
-    // Sheet: Atualizar nota (saída 09A sem repetir 07A)
+    // Sheet: Atualizar nota + peso opcional (saída 09A sem repetir 07A)
     editingUnit?.let { unit ->
         var rawScore by remember(unit.id) {
             mutableStateOf(unit.score?.let(PautaFormatters::formatGrade) ?: "")
+        }
+        var rawWeight by remember(unit.id) {
+            mutableStateOf(unit.weight?.stripTrailingZeros()?.toPlainString()?.replace('.', ',').orEmpty())
         }
         PautaModalSheet(
             title = "Atualizar nota",
@@ -754,11 +828,23 @@ fun CourseDetailRoute(
                 errorMessage = gradeError,
                 supportingText = "Aceita vírgula ou ponto. Zero é válido e diferente de ausência.",
                 keyboardType = KeyboardType.Decimal,
+                imeAction = ImeAction.Next,
+            )
+            Spacer(modifier = Modifier.height(PautaDimens.Space12))
+            PautaTextField(
+                label = "Peso da unidade (opcional)",
+                value = rawWeight,
+                onValueChange = {
+                    rawWeight = it
+                    viewModel.clearGradeError()
+                },
+                placeholder = "Em branco = pesos iguais",
+                keyboardType = KeyboardType.Decimal,
                 imeAction = ImeAction.Done,
                 onImeAction = {
                     val prevUnit = PautaFormatters.formatGrade(unit.score)
                     val prevAvg = PautaFormatters.formatGrade(details?.gradeSummary?.partialAverage)
-                    viewModel.saveGrade(unit.id, rawScore) {
+                    viewModel.saveGrade(unit.id, rawScore, rawWeight) {
                         haptic(PautaHapticKind.Confirm)
                         gradeAnimUnitId = unit.id
                         gradePrevUnitText = prevUnit
@@ -774,7 +860,7 @@ fun CourseDetailRoute(
                 onClick = {
                     val prevUnit = PautaFormatters.formatGrade(unit.score)
                     val prevAvg = PautaFormatters.formatGrade(details?.gradeSummary?.partialAverage)
-                    viewModel.saveGrade(unit.id, rawScore) {
+                    viewModel.saveGrade(unit.id, rawScore, rawWeight) {
                         haptic(PautaHapticKind.Confirm)
                         gradeAnimUnitId = unit.id
                         gradePrevUnitText = prevUnit
@@ -807,6 +893,14 @@ fun CourseDetailRoute(
                 )
             }
         }
+    }
+
+    // Sheet: Simular média (efêmero, nunca grava)
+    if (showSimulatorSheet && details != null) {
+        GradeSimulatorSheet(
+            details = details,
+            onDismiss = { showSimulatorSheet = false },
+        )
     }
 
     // Sheet: Registrar falta (saída 08B padrão sem repetir 07A)
@@ -926,110 +1020,95 @@ fun CourseDetailRoute(
         }
     }
 
+    // Sheet: Editar falta registrada
+    editingAbsence?.let { record ->
+        if (details != null) {
+            EditAbsenceSheet(
+                record = record,
+                details = details,
+                isSaving = isSaving,
+                onSave = { date, hours, note, onDone, onErr ->
+                    viewModel.updateAbsence(
+                        absenceId = record.id,
+                        date = date,
+                        hoursCount = hours,
+                        note = note,
+                        onSuccess = {
+                            haptic(PautaHapticKind.Confirm)
+                            onDone()
+                        },
+                        onError = onErr,
+                    )
+                },
+                onRequestDelete = { pendingDeleteAbsence = record },
+                onDismiss = { editingAbsence = null },
+            )
+        }
+    }
+
     // Sheet: Adicionar avaliação (saída 10A sem repetir 07A)
     if (showAssessmentSheet && details != null) {
-        var type by remember { mutableStateOf(EventType.ASSESSMENT_EXAM) }
-        var title by remember { mutableStateOf("") }
-        var date by remember { mutableStateOf(state.today.plusDays(7)) }
-        var timeRaw by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
-
-        PautaModalSheet(
-            title = "Nova avaliação",
+        AssessmentFormSheet(
+            titleLabel = "Nova avaliação",
             subtitle = details.course.name,
+            initialEvent = null,
+            defaultDate = state.today.plusDays(7),
+            isSaving = isSaving,
+            submitLabel = "Adicionar avaliação",
+            exitMode = PautaSheetExitMode.ASSESSMENT_10A,
+            onSubmit = { type, title, date, start, end, location, unitNumber, description, onDone, onErr ->
+                viewModel.addAssessment(
+                    type = type,
+                    title = title,
+                    date = date,
+                    startTime = start,
+                    endTime = end,
+                    location = location,
+                    unitNumber = unitNumber,
+                    description = description,
+                    onSuccess = { createdId ->
+                        haptic(PautaHapticKind.Confirm)
+                        recentlyAddedEventId = createdId
+                        onDone()
+                    },
+                    onError = onErr,
+                )
+            },
             onDismiss = { showAssessmentSheet = false },
-        ) { sheetController ->
-            Row(horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8)) {
-                listOf(EventType.ASSESSMENT_EXAM to "Prova", EventType.ASSESSMENT_WORK to "Trabalho").forEach { (itemType, label) ->
-                    val selected = type == itemType
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = PautaDimens.TouchTarget)
-                            .clip(RoundedCornerShape(PautaDimens.Radius16))
-                            .background(if (selected) colors.categoryAssessment else colors.surfaceElevated)
-                            .clickable(role = Role.RadioButton) { type = itemType },
-                    ) {
-                        Text(
-                            text = label,
-                            style = PautaTextStyles.Label14.copy(
-                                color = if (selected) colors.textOnPastel else colors.textPrimary,
-                            ),
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-            PautaTextField(
-                label = "Título",
-                value = title,
-                onValueChange = { title = it; error = null },
-                placeholder = if (type == EventType.ASSESSMENT_EXAM) "Ex.: Prova · Unidade 1" else "Ex.: Seminário",
-                errorMessage = error,
-            )
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(PautaDimens.Radius18))
-                    .background(colors.surfaceElevated)
-                    .padding(horizontal = PautaDimens.Space8, vertical = PautaDimens.Space4),
-            ) {
-                PautaIconButton(
-                    iconRes = R.drawable.ic_chevron_left,
-                    contentDescription = "Dia anterior",
-                    onClick = { date = date.minusDays(1) },
-                )
-                Text(
-                    text = PautaFormatters.formatShortDate(date),
-                    style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
-                )
-                PautaIconButton(
-                    iconRes = R.drawable.ic_chevron_right,
-                    contentDescription = "Próximo dia",
-                    onClick = { date = date.plusDays(1) },
-                )
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-            PautaTextField(
-                label = "Horário opcional (HH:mm)",
-                value = timeRaw,
-                onValueChange = { timeRaw = it; error = null },
-                placeholder = "Ex.: 08:00",
-                keyboardType = KeyboardType.Text,
-                imeAction = ImeAction.Done,
-            )
-            Spacer(modifier = Modifier.height(PautaDimens.Space24))
-            PautaPrimaryButton(
-                text = "Adicionar avaliação",
-                onClick = {
-                    val parsedTime = timeRaw.trim().takeIf { it.isNotEmpty() }?.let { raw ->
-                        runCatching { LocalTime.parse(raw) }.getOrNull() ?: run {
-                            error = "Use o formato HH:mm (ex.: 08:00)."
-                            return@PautaPrimaryButton
-                        }
-                    }
-                    viewModel.addAssessment(
+        )
+    }
+
+    // Sheet: Editar avaliação existente
+    editingAssessment?.let { event ->
+        if (details != null) {
+            AssessmentFormSheet(
+                titleLabel = "Editar avaliação",
+                subtitle = details.course.name,
+                initialEvent = event,
+                defaultDate = event.date,
+                isSaving = isSaving,
+                submitLabel = "Salvar alterações",
+                exitMode = PautaSheetExitMode.RELEASE_07A,
+                onSubmit = { type, title, date, start, end, location, unitNumber, description, onDone, onErr ->
+                    viewModel.updateAssessment(
+                        eventId = event.id,
                         type = type,
                         title = title,
                         date = date,
-                        startTime = parsedTime,
-                        description = null,
-                        onSuccess = { createdId ->
+                        startTime = start,
+                        endTime = end,
+                        location = location,
+                        unitNumber = unitNumber,
+                        description = description,
+                        onSuccess = {
                             haptic(PautaHapticKind.Confirm)
-                            recentlyAddedEventId = createdId
-                            sheetController.dismissWith(PautaSheetExitMode.ASSESSMENT_10A) {
-                                showAssessmentSheet = false
-                            }
+                            onDone()
                         },
-                        onError = { error = it },
+                        onError = onErr,
                     )
                 },
-                isLoading = isSaving,
-                modifier = Modifier.fillMaxWidth(),
+                onRequestDelete = { pendingDeleteEvent = event },
+                onDismiss = { editingAssessment = null },
             )
         }
     }
@@ -1265,6 +1344,34 @@ fun CourseDetailRoute(
                 modifier = Modifier.fillMaxWidth(),
             )
         }
+    }
+
+    pendingDeleteAbsence?.let { record ->
+        PautaConfirmDialog(
+            title = "Excluir falta?",
+            message = "O registro de ${record.hoursCount} h-aula em ${PautaFormatters.formatShortDate(record.date)} será removido. Você poderá desfazer logo em seguida.",
+            confirmLabel = "Excluir",
+            isDestructive = true,
+            onConfirm = {
+                pendingDeleteAbsence = null
+                viewModel.deleteAbsence(record.id)
+            },
+            onDismiss = { pendingDeleteAbsence = null },
+        )
+    }
+
+    pendingDeleteEvent?.let { event ->
+        PautaConfirmDialog(
+            title = "Excluir avaliação?",
+            message = "\"${event.title}\" (${PautaFormatters.formatShortDate(event.date)}) será removida da disciplina e do calendário. Você poderá desfazer logo em seguida.",
+            confirmLabel = "Excluir",
+            isDestructive = true,
+            onConfirm = {
+                pendingDeleteEvent = null
+                viewModel.deleteEvent(event.id)
+            },
+            onDismiss = { pendingDeleteEvent = null },
+        )
     }
 
     if (showDeleteConfirm && details != null) {

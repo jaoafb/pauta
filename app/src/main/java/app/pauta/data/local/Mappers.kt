@@ -7,6 +7,8 @@ import app.pauta.data.local.entity.ClassScheduleEntity
 import app.pauta.data.local.entity.CourseOfferingEntity
 import app.pauta.data.local.entity.GradeUnitEntity
 import app.pauta.data.local.entity.IndicatorSnapshotEntity
+import app.pauta.data.local.entity.InstitutionalCalendarMetaEntity
+import app.pauta.data.local.entity.InstitutionalEventEntity
 import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
@@ -14,6 +16,8 @@ import app.pauta.domain.model.ClassSchedule
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.IndicatorSnapshot
+import app.pauta.domain.model.InstitutionalCalendarEvent
+import app.pauta.domain.model.InstitutionalCalendarMeta
 
 fun AcademicTermEntity.toDomain() = AcademicTerm(
     id = id,
@@ -154,6 +158,10 @@ fun AcademicEventEntity.toDomain() = AcademicEvent(
     origin = origin,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    recurrenceGroupId = recurrenceGroupId,
+    recurrenceDaysMask = recurrenceDaysMask,
+    recurrenceUntil = recurrenceUntil,
+    isRecurrenceException = isRecurrenceException,
 )
 
 fun AcademicEvent.toEntity() = AcademicEventEntity(
@@ -173,6 +181,10 @@ fun AcademicEvent.toEntity() = AcademicEventEntity(
     origin = origin,
     createdAt = createdAt,
     updatedAt = updatedAt,
+    recurrenceGroupId = recurrenceGroupId,
+    recurrenceDaysMask = recurrenceDaysMask,
+    recurrenceUntil = recurrenceUntil,
+    isRecurrenceException = isRecurrenceException,
 )
 
 fun IndicatorSnapshotEntity.toDomain() = IndicatorSnapshot(
@@ -193,4 +205,51 @@ fun IndicatorSnapshot.toEntity() = IndicatorSnapshotEntity(
     value = value,
     isOfficial = isOfficial,
     origin = origin,
+)
+
+fun InstitutionalCalendarMetaEntity.toDomain() = InstitutionalCalendarMeta(
+    calendarVersion = calendarVersion,
+    sourceTitle = sourceTitle,
+    sourceResolution = sourceResolution,
+    sourcePublication = sourcePublication,
+    referencePeriod = referencePeriod,
+    campus = campus,
+    verifiedAt = verifiedAt,
+)
+
+fun InstitutionalCalendarMeta.toEntity() = InstitutionalCalendarMetaEntity(
+    id = 1,
+    calendarVersion = calendarVersion,
+    sourceTitle = sourceTitle,
+    sourceResolution = sourceResolution,
+    sourcePublication = sourcePublication,
+    referencePeriod = referencePeriod,
+    campus = campus,
+    verifiedAt = verifiedAt,
+)
+
+fun InstitutionalEventEntity.toDomain() = InstitutionalCalendarEvent(
+    id = id,
+    calendarVersion = calendarVersion,
+    termCode = termCode,
+    category = category,
+    title = title,
+    startDate = startDate,
+    endDate = endDate,
+    campus = campus,
+    suspendsClasses = suspendsClasses,
+    description = description,
+)
+
+fun InstitutionalCalendarEvent.toEntity() = InstitutionalEventEntity(
+    id = id,
+    calendarVersion = calendarVersion,
+    termCode = termCode,
+    category = category,
+    title = title,
+    startDate = startDate,
+    endDate = endDate,
+    campus = campus,
+    suspendsClasses = suspendsClasses,
+    description = description,
 )

@@ -21,7 +21,9 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Switch
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -46,19 +48,23 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pauta.R
+import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AgendaItemKind
+import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.DayScheduleItem
 import app.pauta.domain.model.EventType
+import app.pauta.domain.model.RecurrenceEditScope
 import app.pauta.domain.rules.AgendaResolver
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
+import app.pauta.ui.components.PautaConfirmDialog
 import app.pauta.ui.components.PautaIconButton
 import app.pauta.ui.components.PautaModalSheet
-import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
 import app.pauta.ui.components.PautaSheetExitMode
+import app.pauta.ui.components.PautaSnackbarHost
 import app.pauta.ui.components.PautaTextButton
-import app.pauta.ui.components.PautaTextField
+import app.pauta.ui.courses.AssessmentFormSheet
 import app.pauta.ui.motion.LocalPautaMotionPolicy
 import app.pauta.ui.motion.PautaHapticKind
 import app.pauta.ui.motion.PautaHorizontalReveal
@@ -71,7 +77,6 @@ import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
 import java.time.DayOfWeek
 import java.time.LocalDate
-import java.time.LocalTime
 
 @Composable
 fun CalendarRoute(
@@ -84,9 +89,41 @@ fun CalendarRoute(
     val haptic = rememberPautaHaptics()
     val density = LocalDensity.current
     val bottomPadding = LocalPautaBottomBarPadding.current
+    val snackbarHostState = remember { SnackbarHostState() }
 
-    var showNewEventSheet by remember { mutableStateOf(false) }
+    var showTypeChooserSheet by remember { mutableStateOf(false) }
+    var showInstitutionalSheet by remember { mutableStateOf(false) }
+    var showStudyCreateSheet by remember { mutableStateOf(false) }
+    var showCommitmentCreateSheet by remember { mutableStateOf(false) }
+    var showAssessmentCoursePicker by remember { mutableStateOf(false) }
+    var assessmentTargetCourse by remember { mutableStateOf<CourseOffering?>(null) }
+
+    var editingEvent by remember { mutableStateOf<AcademicEvent?>(null) }
+    var pendingDeleteEvent by remember { mutableStateOf<Pair<AcademicEvent, RecurrenceEditScope>?>(null) }
     var recentlyAddedEventId by remember { mutableStateOf<Long?>(null) }
+
+    LaunchedEffect(Unit) {
+        viewModel.feedback.collect { event ->
+            when (event) {
+                is CalendarFeedback.EventsDeleted -> {
+                    val result = snackbarHostState.showSnackbar(
+                        message = event.message,
+                        actionLabel = "Desfazer",
+                        duration = SnackbarDuration.Long,
+                    )
+                    if (result == SnackbarResult.ActionPerformed) {
+                        viewModel.restoreEvents(event.snapshots)
+                    }
+                }
+                is CalendarFeedback.Message -> {
+                    snackbarHostState.showSnackbar(
+                        message = event.text,
+                        duration = SnackbarDuration.Short,
+                    )
+                }
+            }
+        }
+    }
 
     // Cenas 12A · Semana fixa (340 ms) e 13A · Restituir (320 ms)
     var lastMode by remember { mutableStateOf(state.mode) }
@@ -156,7 +193,6 @@ fun CalendarRoute(
     val dayShiftPx = with(density) { PautaMotionTokens.CalendarDayListShiftX.toPx() }
     val rowHeightPx = with(density) { PautaDimens.TouchTarget.toPx() }
 
-    // Calcula posição real da semana selecionada (funciona para meses com 4, 5 ou 6 linhas).
     val totalGridRows = state.monthGrid?.weeks?.size ?: 5
     val selectedWeekRowIndex = state.monthGrid?.weeks
         ?.indexOfFirst { week -> state.selectedDate in week }
@@ -164,274 +200,88 @@ fun CalendarRoute(
     val dynamicWeekOffsetPx = PautaMotionMath.weekRowOffsetPx(selectedWeekRowIndex, rowHeightPx)
     val dynamicAgendaShiftPx = PautaMotionMath.calendarGridCollapseDeltaPx(totalGridRows, rowHeightPx)
 
-    LazyColumn(
-        contentPadding = PaddingValues(bottom = bottomPadding + PautaDimens.Space24),
+    val handleItemClick: (DayScheduleItem) -> Unit = { item ->
+        when {
+            item.kind == AgendaItemKind.INSTITUTIONAL -> showInstitutionalSheet = true
+            item.eventId != null -> {
+                val found = state.allEvents.firstOrNull { it.id == item.eventId }
+                if (found != null) {
+                    editingEvent = found
+                } else {
+                    item.courseId?.let(onOpenCourse)
+                }
+            }
+            item.courseId != null -> onOpenCourse(item.courseId)
+        }
+    }
+
+    Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground)
-            .statusBarsPadding()
-            .clipToBounds(),
+            .background(colors.surfaceBackground),
     ) {
-        item {
-            PautaRootHeader(
-                contextLabel = state.activeTermCode ?: "Agenda",
-                title = "Calendário",
-            )
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-        }
-
-        // Segmentação Mês/Semana com cápsula deslizante sincronizada (12A/13A)
-        item {
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                    .clip(RoundedCornerShape(PautaDimens.Radius20))
-                    .background(colors.surfaceElevated)
-                    .padding(4.dp)
-                    .onSizeChanged { segmentWidthPx = it.width.toFloat() },
-            ) {
-                if (segmentWidthPx > 0f) {
-                    val halfWidthDp = with(density) { (segmentWidthPx / 2f).toDp() }
-                    Box(
-                        modifier = Modifier
-                            .width(halfWidthDp)
-                            .height(PautaDimens.TouchTarget)
-                            .graphicsLayer {
-                                translationX = modeTransitionProgress * (segmentWidthPx / 2f)
-                            }
-                            .clip(RoundedCornerShape(PautaDimens.Radius16))
-                            .background(colors.actionPrimary),
-                    )
-                }
-                Row(modifier = Modifier.fillMaxWidth()) {
-                    listOf(CalendarMode.MONTH to "Mês", CalendarMode.WEEK to "Semana").forEach { (itemMode, label) ->
-                        val isSelected = state.mode == itemMode
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .weight(1f)
-                                .heightIn(min = PautaDimens.TouchTarget)
-                                .clip(RoundedCornerShape(PautaDimens.Radius16))
-                                .semantics { selected = isSelected }
-                                .clickable(role = Role.Tab) { viewModel.setMode(itemMode) },
-                        ) {
-                            Text(
-                                text = label,
-                                style = PautaTextStyles.Label14.copy(
-                                    color = if (isSelected) colors.actionOnPrimary else colors.textPrimary,
-                                ),
-                            )
-                        }
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-        }
-
-        // Navegação de período separada da segmentação
-        item {
-            val periodTitle = if (state.mode == CalendarMode.MONTH) {
-                PautaFormatters.formatMonthYear(state.displayedMonth)
-            } else {
-                val dates = AgendaResolver.weekDatesFor(state.selectedDate)
-                PautaFormatters.formatWeekRange(dates.first(), dates.last())
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                    .graphicsLayer { alpha = periodAlpha },
-            ) {
-                Text(
-                    text = periodTitle,
-                    style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space4)) {
-                    PautaIconButton(
-                        iconRes = R.drawable.ic_chevron_left,
-                        contentDescription = if (state.mode == CalendarMode.MONTH) "Mês anterior" else "Semana anterior",
-                        onClick = viewModel::navigatePrevious,
-                    )
-                    PautaIconButton(
-                        iconRes = R.drawable.ic_chevron_right,
-                        contentDescription = if (state.mode == CalendarMode.MONTH) "Próximo mês" else "Próxima semana",
-                        onClick = viewModel::navigateNext,
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space12))
-        }
-
-        if (state.mode == CalendarMode.MONTH) {
+        LazyColumn(
+            contentPadding = PaddingValues(bottom = bottomPadding + PautaDimens.Space24),
+            modifier = Modifier
+                .fillMaxSize()
+                .statusBarsPadding()
+                .clipToBounds(),
+        ) {
             item {
-                val grid = state.monthGrid
-                if (grid != null) {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                            .graphicsLayer {
-                                // 13A: desloca de volta suavemente quando saindo de Semana → Mês
-                                translationY = -dynamicWeekOffsetPx * modeTransitionProgress * 0.25f
-                            },
-                    ) {
-                        Row(modifier = Modifier.fillMaxWidth()) {
-                            DayOfWeek.entries.forEach { day ->
-                                Text(
-                                    text = PautaFormatters.formatHeaderDayOfWeek(day),
-                                    style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
-                                    textAlign = TextAlign.Center,
-                                    modifier = Modifier.weight(1f),
-                                )
-                            }
-                        }
-                        Spacer(modifier = Modifier.height(PautaDimens.Space8))
-                        grid.weeks.forEach { week ->
-                            Row(modifier = Modifier.fillMaxWidth()) {
-                                week.forEach { date ->
-                                    val inMonth = date.month == grid.month.month
-                                    val isSelected = date == state.selectedDate
-                                    val isToday = date == state.today
-                                    val markers = grid.markersByDate[date].orEmpty()
-                                    CalendarDayCell(
-                                        date = date,
-                                        inMonth = inMonth,
-                                        isSelected = isSelected,
-                                        isToday = isToday,
-                                        markers = markers,
-                                        onClick = { viewModel.selectDate(date) },
-                                        modifier = Modifier.weight(1f),
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-                Spacer(modifier = Modifier.height(PautaDimens.Space24))
-            }
-
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .graphicsLayer {
-                            alpha = dayListProgress
-                            translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
-                            translationY = -dynamicAgendaShiftPx * modeTransitionProgress * 0.15f
-                        },
-                ) {
-                    Text(
-                        text = PautaFormatters.formatWeekdayDate(state.selectedDate),
-                        style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
-                    )
-                    PautaIconButton(
-                        iconRes = R.drawable.ic_add,
-                        contentDescription = "Adicionar compromisso",
-                        onClick = { showNewEventSheet = true },
-                    )
-                }
-                Spacer(modifier = Modifier.height(PautaDimens.Space8))
-            }
-
-            if (state.selectedDayItems.isEmpty()) {
-                item {
-                    Text(
-                        text = "Nenhum evento neste dia.",
-                        style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
-                        modifier = Modifier
-                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                            .graphicsLayer {
-                                alpha = dayListProgress
-                                translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
-                            },
-                    )
-                }
-            } else {
-                items(state.selectedDayItems, key = { it.key }) { item ->
-                    PautaHorizontalReveal(
-                        animate = item.eventId != null && item.eventId == recentlyAddedEventId,
-                        startDelayMs = PautaMotionTokens.S11_ROW_START,
-                        endMs = PautaMotionTokens.S11_ROW_END,
-                        modifier = Modifier
-                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                            .padding(bottom = PautaDimens.Space8)
-                            .graphicsLayer {
-                                alpha = dayListProgress
-                                translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
-                            },
-                    ) {
-                        CalendarEventRow(
-                            item = item,
-                            onClick = { item.courseId?.let(onOpenCourse) },
+                PautaRootHeader(
+                    contextLabel = state.activeTermCode ?: "Agenda",
+                    title = "Calendário",
+                    topTrailing = {
+                        PautaTextButton(
+                            text = "UFRN 2027",
+                            onClick = { showInstitutionalSheet = true },
+                            color = colors.actionAccent,
                         )
-                    }
-                }
+                    },
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space16))
             }
-        } else {
-            // Modo Semana: cursor deslizante contínuo (14A) + deslocamento real (12A)
+
+            // Segmentação Mês/Semana com cápsula deslizante sincronizada (12A/13A)
             item {
-                val weekDates = AgendaResolver.weekDatesFor(state.selectedDate)
-                val slotGapPx = with(density) { 4.dp.toPx() }
                 Box(
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .graphicsLayer {
-                            translationY = dynamicWeekOffsetPx * (1f - modeTransitionProgress) * 0.35f
-                        }
-                        .onSizeChanged { weekStripWidthPx = it.width.toFloat() },
+                        .clip(RoundedCornerShape(PautaDimens.Radius20))
+                        .background(colors.surfaceElevated)
+                        .padding(4.dp)
+                        .onSizeChanged { segmentWidthPx = it.width.toFloat() },
                 ) {
-                    if (weekStripWidthPx > 0f) {
-                        val slotWidthPx = (weekStripWidthPx - slotGapPx * 6f) / 7f
-                        val slotWidthDp = with(density) { slotWidthPx.toDp() }
+                    if (segmentWidthPx > 0f) {
+                        val halfWidthDp = with(density) { (segmentWidthPx / 2f).toDp() }
                         Box(
                             modifier = Modifier
-                                .width(slotWidthDp)
-                                .height(60.dp)
+                                .width(halfWidthDp)
+                                .height(PautaDimens.TouchTarget)
                                 .graphicsLayer {
-                                    translationX = dayCursorIndex * (slotWidthPx + slotGapPx)
+                                    translationX = modeTransitionProgress * (segmentWidthPx / 2f)
                                 }
                                 .clip(RoundedCornerShape(PautaDimens.Radius16))
-                                .background(colors.navSelection),
+                                .background(colors.actionPrimary),
                         )
                     }
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(4.dp),
-                        modifier = Modifier.fillMaxWidth(),
-                    ) {
-                        weekDates.forEach { date ->
-                            val isSelected = date == state.selectedDate
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                verticalArrangement = Arrangement.Center,
+                    Row(modifier = Modifier.fillMaxWidth()) {
+                        listOf(CalendarMode.MONTH to "Mês", CalendarMode.WEEK to "Semana").forEach { (itemMode, label) ->
+                            val isSelected = state.mode == itemMode
+                            Box(
+                                contentAlignment = Alignment.Center,
                                 modifier = Modifier
                                     .weight(1f)
-                                    .heightIn(min = 60.dp)
+                                    .heightIn(min = PautaDimens.TouchTarget)
                                     .clip(RoundedCornerShape(PautaDimens.Radius16))
-                                    .background(
-                                        if (isSelected) androidx.compose.ui.graphics.Color.Transparent
-                                        else colors.surfaceElevated.copy(alpha = 0.72f),
-                                    )
                                     .semantics { selected = isSelected }
-                                    .clickable(role = Role.Button) { viewModel.selectDate(date) }
-                                    .padding(vertical = 6.dp),
+                                    .clickable(role = Role.Tab) { viewModel.setMode(itemMode) },
                             ) {
                                 Text(
-                                    text = PautaFormatters.formatHeaderDayOfWeek(date.dayOfWeek),
-                                    style = PautaTextStyles.Caption13.copy(
-                                        color = if (isSelected) colors.textOnPastel else colors.textSecondary,
-                                    ),
-                                )
-                                Text(
-                                    text = date.dayOfMonth.toString(),
-                                    style = PautaTextStyles.Label16.copy(
-                                        color = if (isSelected) colors.textOnPastel else colors.textPrimary,
+                                    text = label,
+                                    style = PautaTextStyles.Label14.copy(
+                                        color = if (isSelected) colors.actionOnPrimary else colors.textPrimary,
                                     ),
                                 )
                             }
@@ -439,180 +289,567 @@ fun CalendarRoute(
                     }
                 }
                 Spacer(modifier = Modifier.height(PautaDimens.Space16))
-                Row(
-                    horizontalArrangement = Arrangement.End,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding),
-                ) {
-                    PautaTextButton(
-                        text = "+ Novo compromisso",
-                        onClick = { showNewEventSheet = true },
-                        color = colors.actionAccent,
-                    )
-                }
             }
 
-            items(state.weekGroups, key = { it.date.toString() }) { group ->
-                Column(
+            // Navegação de período separada da segmentação
+            item {
+                val periodTitle = if (state.mode == CalendarMode.MONTH) {
+                    PautaFormatters.formatMonthYear(state.displayedMonth)
+                } else {
+                    val dates = AgendaResolver.weekDatesFor(state.selectedDate)
+                    PautaFormatters.formatWeekRange(dates.first(), dates.last())
+                }
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .padding(bottom = PautaDimens.Space16)
-                        .graphicsLayer {
-                            translationY = dynamicAgendaShiftPx * (1f - modeTransitionProgress) * 0.25f
-                        },
+                        .graphicsLayer { alpha = periodAlpha },
                 ) {
                     Text(
-                        text = PautaFormatters.formatWeekdayDate(group.date),
-                        style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
+                        text = periodTitle,
+                        style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
                     )
-                    Spacer(modifier = Modifier.height(PautaDimens.Space8))
-                    if (group.items.isEmpty()) {
-                        Text(
-                            text = "Livre",
-                            style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
+                    Row(horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space4)) {
+                        PautaIconButton(
+                            iconRes = R.drawable.ic_chevron_left,
+                            contentDescription = if (state.mode == CalendarMode.MONTH) "Mês anterior" else "Semana anterior",
+                            onClick = viewModel::navigatePrevious,
                         )
-                    } else {
-                        group.items.forEach { item ->
-                            PautaHorizontalReveal(
-                                animate = item.eventId != null && item.eventId == recentlyAddedEventId,
-                                startDelayMs = PautaMotionTokens.S11_ROW_START,
-                                endMs = PautaMotionTokens.S11_ROW_END,
-                                modifier = Modifier.padding(bottom = PautaDimens.Space8),
-                            ) {
-                                CalendarEventRow(
-                                    item = item,
-                                    onClick = { item.courseId?.let(onOpenCourse) },
-                                )
+                        PautaIconButton(
+                            iconRes = R.drawable.ic_chevron_right,
+                            contentDescription = if (state.mode == CalendarMode.MONTH) "Próximo mês" else "Próxima semana",
+                            onClick = viewModel::navigateNext,
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+            }
+
+            if (state.mode == CalendarMode.MONTH) {
+                item {
+                    val grid = state.monthGrid
+                    if (grid != null) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                                .graphicsLayer {
+                                    translationY = -dynamicWeekOffsetPx * modeTransitionProgress * 0.25f
+                                },
+                        ) {
+                            Row(modifier = Modifier.fillMaxWidth()) {
+                                DayOfWeek.entries.forEach { day ->
+                                    Text(
+                                        text = PautaFormatters.formatHeaderDayOfWeek(day),
+                                        style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
+                                        textAlign = TextAlign.Center,
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                            Spacer(modifier = Modifier.height(PautaDimens.Space8))
+                            grid.weeks.forEach { week ->
+                                Row(modifier = Modifier.fillMaxWidth()) {
+                                    week.forEach { date ->
+                                        val inMonth = date.month == grid.month.month
+                                        val isSelected = date == state.selectedDate
+                                        val isToday = date == state.today
+                                        val markers = grid.markersByDate[date].orEmpty()
+                                        CalendarDayCell(
+                                            date = date,
+                                            inMonth = inMonth,
+                                            isSelected = isSelected,
+                                            isToday = isToday,
+                                            markers = markers,
+                                            onClick = { viewModel.selectDate(date) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(PautaDimens.Space24))
+                }
+
+                item {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .graphicsLayer {
+                                alpha = dayListProgress
+                                translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
+                                translationY = -dynamicAgendaShiftPx * modeTransitionProgress * 0.15f
+                            },
+                    ) {
+                        Text(
+                            text = PautaFormatters.formatWeekdayDate(state.selectedDate),
+                            style = PautaTextStyles.Section20.copy(color = colors.textPrimary),
+                        )
+                        PautaIconButton(
+                            iconRes = R.drawable.ic_add,
+                            contentDescription = "Adicionar compromisso",
+                            onClick = { showTypeChooserSheet = true },
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(PautaDimens.Space8))
+                }
+
+                if (state.selectedDayItems.isEmpty()) {
+                    item {
+                        Text(
+                            text = "Nenhum evento neste dia.",
+                            style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
+                            modifier = Modifier
+                                .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                                .graphicsLayer {
+                                    alpha = dayListProgress
+                                    translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
+                                },
+                        )
+                    }
+                } else {
+                    items(state.selectedDayItems, key = { it.key }) { item ->
+                        PautaHorizontalReveal(
+                            animate = item.eventId != null && item.eventId == recentlyAddedEventId,
+                            startDelayMs = PautaMotionTokens.S11_ROW_START,
+                            endMs = PautaMotionTokens.S11_ROW_END,
+                            modifier = Modifier
+                                .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                                .padding(bottom = PautaDimens.Space8)
+                                .graphicsLayer {
+                                    alpha = dayListProgress
+                                    translationX = daySlideDir * dayShiftPx * (1f - dayListProgress)
+                                },
+                        ) {
+                            CalendarEventRow(
+                                item = item,
+                                onClick = { handleItemClick(item) },
+                            )
+                        }
+                    }
+                }
+            } else {
+                // Modo Semana: cursor deslizante contínuo (14A) + deslocamento real (12A)
+                item {
+                    val weekDates = AgendaResolver.weekDatesFor(state.selectedDate)
+                    val slotGapPx = with(density) { 4.dp.toPx() }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .graphicsLayer {
+                                translationY = dynamicWeekOffsetPx * (1f - modeTransitionProgress) * 0.35f
+                            }
+                            .onSizeChanged { weekStripWidthPx = it.width.toFloat() },
+                    ) {
+                        if (weekStripWidthPx > 0f) {
+                            val slotWidthPx = (weekStripWidthPx - slotGapPx * 6f) / 7f
+                            val slotWidthDp = with(density) { slotWidthPx.toDp() }
+                            Box(
+                                modifier = Modifier
+                                    .width(slotWidthDp)
+                                    .height(60.dp)
+                                    .graphicsLayer {
+                                        translationX = dayCursorIndex * (slotWidthPx + slotGapPx)
+                                    }
+                                    .clip(RoundedCornerShape(PautaDimens.Radius16))
+                                    .background(colors.navSelection),
+                            )
+                        }
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            weekDates.forEach { date ->
+                                val isSelected = date == state.selectedDate
+                                Column(
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.Center,
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .heightIn(min = 60.dp)
+                                        .clip(RoundedCornerShape(PautaDimens.Radius16))
+                                        .background(
+                                            if (isSelected) androidx.compose.ui.graphics.Color.Transparent
+                                            else colors.surfaceElevated.copy(alpha = 0.72f),
+                                        )
+                                        .semantics { selected = isSelected }
+                                        .clickable(role = Role.Button) { viewModel.selectDate(date) }
+                                        .padding(vertical = 6.dp),
+                                ) {
+                                    Text(
+                                        text = PautaFormatters.formatHeaderDayOfWeek(date.dayOfWeek),
+                                        style = PautaTextStyles.Caption13.copy(
+                                            color = if (isSelected) colors.textOnPastel else colors.textSecondary,
+                                        ),
+                                    )
+                                    Text(
+                                        text = date.dayOfMonth.toString(),
+                                        style = PautaTextStyles.Label16.copy(
+                                            color = if (isSelected) colors.textOnPastel else colors.textPrimary,
+                                        ),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                    Spacer(modifier = Modifier.height(PautaDimens.Space16))
+                    Row(
+                        horizontalArrangement = Arrangement.End,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                    ) {
+                        PautaTextButton(
+                            text = "+ Novo compromisso",
+                            onClick = { showTypeChooserSheet = true },
+                            color = colors.actionAccent,
+                        )
+                    }
+                }
+
+                items(state.weekGroups, key = { it.date.toString() }) { group ->
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .padding(bottom = PautaDimens.Space16)
+                            .graphicsLayer {
+                                translationY = dynamicAgendaShiftPx * (1f - modeTransitionProgress) * 0.25f
+                            },
+                    ) {
+                        Text(
+                            text = PautaFormatters.formatWeekdayDate(group.date),
+                            style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
+                        )
+                        Spacer(modifier = Modifier.height(PautaDimens.Space8))
+                        if (group.items.isEmpty()) {
+                            Text(
+                                text = "Livre",
+                                style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
+                            )
+                        } else {
+                            group.items.forEach { item ->
+                                PautaHorizontalReveal(
+                                    animate = item.eventId != null && item.eventId == recentlyAddedEventId,
+                                    startDelayMs = PautaMotionTokens.S11_ROW_START,
+                                    endMs = PautaMotionTokens.S11_ROW_END,
+                                    modifier = Modifier.padding(bottom = PautaDimens.Space8),
+                                ) {
+                                    CalendarEventRow(
+                                        item = item,
+                                        onClick = { handleItemClick(item) },
+                                    )
+                                }
                             }
                         }
                     }
                 }
             }
         }
+
+        PautaSnackbarHost(
+            hostState = snackbarHostState,
+            modifier = Modifier
+                .align(Alignment.BottomCenter)
+                .padding(bottom = bottomPadding),
+        )
     }
 
-    // Sheet: Novo compromisso (saída 11A sem repetir 07A)
-    if (showNewEventSheet) {
-        var eventType by remember { mutableStateOf(EventType.ACADEMIC_COMMITMENT) }
-        var title by remember { mutableStateOf("") }
-        var isAllDay by remember { mutableStateOf(false) }
-        var startRaw by remember { mutableStateOf("14:00") }
-        var endRaw by remember { mutableStateOf("15:00") }
-        var location by remember { mutableStateOf("") }
-        var error by remember { mutableStateOf<String?>(null) }
+    // Seletor "+ Novo compromisso" (Avaliação | Horário de estudo | Compromisso acadêmico)
+    if (showTypeChooserSheet) {
+        NewItemTypeChooserSheet(
+            selectedDate = state.selectedDate,
+            onSelect = { choice ->
+                when (choice) {
+                    NewCalendarItemChoice.ASSESSMENT -> {
+                        if (state.availableCourses.size == 1) {
+                            assessmentTargetCourse = state.availableCourses.first()
+                        } else if (state.availableCourses.isEmpty()) {
+                            showCommitmentCreateSheet = true
+                        } else {
+                            showAssessmentCoursePicker = true
+                        }
+                    }
+                    NewCalendarItemChoice.STUDY -> showStudyCreateSheet = true
+                    NewCalendarItemChoice.COMMITMENT -> showCommitmentCreateSheet = true
+                }
+            },
+            onDismiss = { showTypeChooserSheet = false },
+        )
+    }
 
+    // Escolher disciplina antes de criar avaliação a partir do Calendário
+    if (showAssessmentCoursePicker) {
         PautaModalSheet(
-            title = "Novo compromisso",
-            subtitle = PautaFormatters.formatWeekdayDate(state.selectedDate),
-            onDismiss = { showNewEventSheet = false },
+            title = "Escolher disciplina",
+            subtitle = "Para qual disciplina é esta avaliação?",
+            onDismiss = { showAssessmentCoursePicker = false },
         ) { sheetController ->
-            Row(horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8)) {
-                listOf(
-                    EventType.ASSESSMENT_EXAM to "Prova",
-                    EventType.STUDY to "Estudo",
-                    EventType.ACADEMIC_COMMITMENT to "Outro",
-                ).forEach { (type, label) ->
-                    val selected = eventType == type
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .weight(1f)
-                            .heightIn(min = PautaDimens.TouchTarget)
-                            .clip(RoundedCornerShape(PautaDimens.Radius16))
-                            .background(if (selected) colors.actionPrimary else colors.surfaceElevated)
-                            .clickable(role = Role.RadioButton) { eventType = type },
-                    ) {
-                        Text(
-                            text = label,
-                            style = PautaTextStyles.Label14.copy(
-                                color = if (selected) colors.actionOnPrimary else colors.textPrimary,
-                            ),
-                        )
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space16))
-            PautaTextField(
-                label = "Título",
-                value = title,
-                onValueChange = { title = it; error = null },
-                placeholder = "Ex.: Reunião do grupo de pesquisa",
-                errorMessage = error,
-            )
-            Spacer(modifier = Modifier.height(PautaDimens.Space12))
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .heightIn(min = PautaDimens.TouchTarget),
-            ) {
-                Text(
-                    text = "Dia inteiro",
-                    style = PautaTextStyles.Body16.copy(color = colors.textPrimary),
-                )
-                Switch(checked = isAllDay, onCheckedChange = { isAllDay = it })
-            }
-            if (!isAllDay) {
-                Spacer(modifier = Modifier.height(PautaDimens.Space12))
-                Row(horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space12)) {
-                    PautaTextField(
-                        label = "Início",
-                        value = startRaw,
-                        onValueChange = { startRaw = it; error = null },
-                        placeholder = "14:00",
-                        modifier = Modifier.weight(1f),
-                    )
-                    PautaTextField(
-                        label = "Fim",
-                        value = endRaw,
-                        onValueChange = { endRaw = it; error = null },
-                        placeholder = "15:00",
-                        modifier = Modifier.weight(1f),
-                    )
-                }
-            }
-            Spacer(modifier = Modifier.height(PautaDimens.Space12))
-            PautaTextField(
-                label = "Local (opcional)",
-                value = location,
-                onValueChange = { location = it },
-                placeholder = "Ex.: Setor de aulas",
-            )
-            Spacer(modifier = Modifier.height(PautaDimens.Space24))
-            PautaPrimaryButton(
-                text = "Salvar compromisso",
-                onClick = {
-                    val start = if (isAllDay) null else runCatching { LocalTime.parse(startRaw.trim()) }.getOrNull()
-                    val end = if (isAllDay) null else runCatching { LocalTime.parse(endRaw.trim()) }.getOrNull()
-                    if (!isAllDay && (start == null || end == null)) {
-                        error = "Use o formato HH:mm para início e fim."
-                        return@PautaPrimaryButton
-                    }
-                    viewModel.createEvent(
-                        type = eventType,
-                        title = title,
-                        date = state.selectedDate,
-                        isAllDay = isAllDay,
-                        startTime = start,
-                        endTime = end,
-                        location = location,
-                        courseId = null,
-                        onSuccess = { createdId ->
-                            haptic(PautaHapticKind.Confirm)
-                            recentlyAddedEventId = createdId
-                            sheetController.dismissWith(PautaSheetExitMode.EVENT_11A) {
-                                showNewEventSheet = false
+            state.availableCourses.forEachIndexed { idx, course ->
+                if (idx > 0) Spacer(modifier = Modifier.height(PautaDimens.Space8))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .heightIn(min = PautaDimens.TouchTarget)
+                        .clip(RoundedCornerShape(PautaDimens.Radius16))
+                        .background(colors.surfaceElevated)
+                        .clickable(role = Role.Button) {
+                            sheetController.dismissWith(PautaSheetExitMode.RELEASE_07A) {
+                                showAssessmentCoursePicker = false
+                                assessmentTargetCourse = course
                             }
-                        },
-                        onError = { error = it },
+                        }
+                        .padding(horizontal = PautaDimens.Space16, vertical = PautaDimens.Space12),
+                ) {
+                    Text(
+                        text = course.name,
+                        style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
                     )
-                },
-                modifier = Modifier.fillMaxWidth(),
-            )
+                }
+            }
         }
+    }
+
+    // Criar avaliação vinculada à disciplina selecionada
+    assessmentTargetCourse?.let { course ->
+        AssessmentFormSheet(
+            titleLabel = "Nova avaliação",
+            subtitle = course.name,
+            initialEvent = null,
+            defaultDate = state.selectedDate,
+            isSaving = false,
+            submitLabel = "Adicionar avaliação",
+            exitMode = PautaSheetExitMode.EVENT_11A,
+            onSubmit = { type, title, date, start, end, location, unitNumber, description, onDone, onErr ->
+                viewModel.createEvent(
+                    type = type,
+                    title = title,
+                    date = date,
+                    isAllDay = start == null,
+                    startTime = start,
+                    endTime = end ?: start?.plusMinutes(100),
+                    location = location,
+                    courseId = course.id,
+                    description = description,
+                    unitNumber = unitNumber,
+                    onSuccess = { createdId ->
+                        haptic(PautaHapticKind.Confirm)
+                        recentlyAddedEventId = createdId
+                        viewModel.selectDate(date)
+                        onDone()
+                    },
+                    onError = onErr,
+                )
+            },
+            onDismiss = { assessmentTargetCourse = null },
+        )
+    }
+
+    // Criar horário de estudo (pontual ou recorrente)
+    if (showStudyCreateSheet) {
+        StudyScheduleSheet(
+            initialEvent = null,
+            defaultDate = state.selectedDate,
+            availableCourses = state.availableCourses,
+            officialBounds = state.officialBounds,
+            onPreviewConflicts = viewModel::previewStudyConflicts,
+            onSaveCreate = { title, courseId, startDate, startTime, endTime, location, repeat, days, until, skipConflicts, onDone, onErr ->
+                viewModel.createStudySchedule(
+                    title = title,
+                    courseId = courseId,
+                    startDate = startDate,
+                    startTime = startTime,
+                    endTime = endTime,
+                    location = location,
+                    repeatWeekly = repeat,
+                    daysOfWeek = days,
+                    untilDate = until,
+                    skipConflictingDates = skipConflicts,
+                    onSuccess = { createdIds ->
+                        haptic(PautaHapticKind.Confirm)
+                        recentlyAddedEventId = createdIds.firstOrNull()
+                        viewModel.selectDate(startDate)
+                        onDone(createdIds)
+                    },
+                    onError = onErr,
+                )
+            },
+            onSaveUpdate = { _, _, _, _, _, _, _, _, _, _, _, _, _, _ -> },
+            onDismiss = { showStudyCreateSheet = false },
+        )
+    }
+
+    // Criar compromisso acadêmico genérico
+    if (showCommitmentCreateSheet) {
+        CommitmentFormSheet(
+            initialEvent = null,
+            defaultDate = state.selectedDate,
+            onSubmit = { title, date, isAllDay, start, end, location, onDone, onErr ->
+                viewModel.createEvent(
+                    type = EventType.ACADEMIC_COMMITMENT,
+                    title = title,
+                    date = date,
+                    isAllDay = isAllDay,
+                    startTime = start,
+                    endTime = end,
+                    location = location,
+                    courseId = null,
+                    onSuccess = { createdId ->
+                        haptic(PautaHapticKind.Confirm)
+                        recentlyAddedEventId = createdId
+                        viewModel.selectDate(date)
+                        onDone()
+                    },
+                    onError = onErr,
+                )
+            },
+            onDismiss = { showCommitmentCreateSheet = false },
+        )
+    }
+
+    // Edição contextual ao tocar um item do Calendário
+    editingEvent?.let { ev ->
+        when (ev.type) {
+            EventType.STUDY -> {
+                StudyScheduleSheet(
+                    initialEvent = ev,
+                    defaultDate = ev.date,
+                    availableCourses = state.availableCourses,
+                    officialBounds = state.officialBounds,
+                    onPreviewConflicts = viewModel::previewStudyConflicts,
+                    onSaveCreate = { _, _, _, _, _, _, _, _, _, _, _, _ -> },
+                    onSaveUpdate = { scope, title, courseId, date, start, end, location, status, repeat, days, until, skipConflicts, onDone, onErr ->
+                        viewModel.updateStudyEvent(
+                            eventId = ev.id,
+                            scope = scope,
+                            title = title,
+                            courseId = courseId,
+                            date = date,
+                            startTime = start,
+                            endTime = end,
+                            location = location,
+                            status = status,
+                            repeatWeekly = repeat,
+                            daysOfWeek = days,
+                            untilDate = until,
+                            skipConflictingDates = skipConflicts,
+                            onSuccess = {
+                                haptic(PautaHapticKind.Confirm)
+                                onDone()
+                            },
+                            onError = onErr,
+                        )
+                    },
+                    onRequestDelete = { scope -> pendingDeleteEvent = ev to scope },
+                    onOpenCourse = onOpenCourse,
+                    onDismiss = { editingEvent = null },
+                )
+            }
+            EventType.ASSESSMENT_EXAM, EventType.ASSESSMENT_WORK -> {
+                val courseName = ev.courseId?.let { id ->
+                    state.availableCourses.firstOrNull { it.id == id }?.name
+                } ?: "Avaliação"
+                AssessmentFormSheet(
+                    titleLabel = "Editar avaliação",
+                    subtitle = courseName,
+                    initialEvent = ev,
+                    defaultDate = ev.date,
+                    isSaving = false,
+                    submitLabel = "Salvar alterações",
+                    exitMode = PautaSheetExitMode.RELEASE_07A,
+                    onSubmit = { type, title, date, start, end, location, unitNumber, description, onDone, onErr ->
+                        viewModel.updateEvent(
+                            eventId = ev.id,
+                            type = type,
+                            title = title,
+                            date = date,
+                            isAllDay = start == null,
+                            startTime = start,
+                            endTime = if (start != null) end ?: start.plusMinutes(100) else null,
+                            location = location,
+                            courseId = ev.courseId,
+                            description = description,
+                            unitNumber = unitNumber,
+                            onSuccess = {
+                                haptic(PautaHapticKind.Confirm)
+                                onDone()
+                            },
+                            onError = onErr,
+                        )
+                    },
+                    onRequestDelete = { pendingDeleteEvent = ev to RecurrenceEditScope.SINGLE_OCCURRENCE },
+                    onDismiss = { editingEvent = null },
+                )
+            }
+            else -> {
+                CommitmentFormSheet(
+                    initialEvent = ev,
+                    defaultDate = ev.date,
+                    onSubmit = { title, date, isAllDay, start, end, location, onDone, onErr ->
+                        viewModel.updateEvent(
+                            eventId = ev.id,
+                            type = ev.type,
+                            title = title,
+                            date = date,
+                            isAllDay = isAllDay,
+                            startTime = start,
+                            endTime = end,
+                            location = location,
+                            courseId = ev.courseId,
+                            onSuccess = {
+                                haptic(PautaHapticKind.Confirm)
+                                onDone()
+                            },
+                            onError = onErr,
+                        )
+                    },
+                    onRequestDelete = { pendingDeleteEvent = ev to RecurrenceEditScope.SINGLE_OCCURRENCE },
+                    onDismiss = { editingEvent = null },
+                )
+            }
+        }
+    }
+
+    // Confirmação de exclusão com Desfazer via Snackbar
+    pendingDeleteEvent?.let { (ev, scope) ->
+        val isSeries = ev.type == EventType.STUDY && ev.recurrenceGroupId != null && scope == RecurrenceEditScope.ENTIRE_SERIES
+        PautaConfirmDialog(
+            title = if (isSeries) "Excluir toda a série?" else "Excluir registro?",
+            message = if (isSeries) {
+                "Todas as ocorrências de \"${ev.title}\" serão removidas. Você poderá desfazer logo em seguida."
+            } else {
+                "\"${ev.title}\" (${PautaFormatters.formatShortDate(ev.date)}) será removido. Você poderá desfazer logo em seguida."
+            },
+            confirmLabel = "Excluir",
+            isDestructive = true,
+            onConfirm = {
+                pendingDeleteEvent = null
+                if (ev.type == EventType.STUDY) {
+                    viewModel.deleteStudyEvent(ev.id, scope)
+                } else {
+                    viewModel.deleteEvent(ev.id)
+                }
+            },
+            onDismiss = { pendingDeleteEvent = null },
+        )
+    }
+
+    // Sheet do Calendário Institucional Oficial UFRN
+    if (showInstitutionalSheet) {
+        InstitutionalCalendarSheet(
+            meta = state.institutionalMeta,
+            events = state.institutionalEvents,
+            onSelectCampus = viewModel::updateInstitutionalCampus,
+            onJumpToDate = { targetDate -> viewModel.selectDate(targetDate) },
+            onDismiss = { showInstitutionalSheet = false },
+        )
     }
 }
 
@@ -665,6 +902,7 @@ private fun CalendarDayCell(
                     AgendaItemKind.CLASS -> colors.actionAccent
                     AgendaItemKind.STUDY -> colors.categoryStudyMarker
                     AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.feedbackError
+                    AgendaItemKind.INSTITUTIONAL -> colors.borderControl
                     else -> colors.borderControl
                 }
                 Box(
@@ -685,23 +923,34 @@ private fun CalendarEventRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
+    val isInstitutional = item.kind == AgendaItemKind.INSTITUTIONAL
     val container = when (item.kind) {
         AgendaItemKind.CLASS -> colors.categoryClass
         AgendaItemKind.STUDY -> colors.categoryStudy
         AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.categoryAssessment
+        AgendaItemKind.INSTITUTIONAL -> colors.surfaceBackground
         else -> colors.surfaceElevated
     }
     val content = when (item.kind) {
         AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.textOnPastel
         else -> colors.textPrimary
     }
+    val borderMod = if (isInstitutional) {
+        Modifier.border(1.dp, colors.borderControl, RoundedCornerShape(PautaDimens.Radius20))
+    } else {
+        Modifier
+    }
     val kindLabel = when (item.kind) {
         AgendaItemKind.CLASS -> "Aula"
-        AgendaItemKind.STUDY -> "Estudo"
+        AgendaItemKind.STUDY -> if (item.recurrenceGroupId != null) {
+            if (item.isRecurrenceException) "Estudo (ajustado)" else "Estudo recorrente"
+        } else {
+            "Estudo"
+        }
         AgendaItemKind.ASSESSMENT_EXAM -> "Prova"
         AgendaItemKind.ASSESSMENT_WORK -> "Trabalho"
         AgendaItemKind.ACADEMIC_COMMITMENT -> "Compromisso"
-        AgendaItemKind.INSTITUTIONAL -> "Institucional"
+        AgendaItemKind.INSTITUTIONAL -> item.institutionalCategory?.let { "UFRN · ${it.label}" } ?: "UFRN"
     }
 
     Row(
@@ -710,7 +959,8 @@ private fun CalendarEventRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(PautaDimens.Radius20))
             .background(container)
-            .clickable(enabled = item.courseId != null, role = Role.Button, onClick = onClick)
+            .then(borderMod)
+            .clickable(role = Role.Button, onClick = onClick)
             .padding(PautaDimens.Space16),
     ) {
         Column(modifier = Modifier.width(64.dp)) {

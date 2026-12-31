@@ -1,5 +1,6 @@
 package app.pauta.domain.service
 
+import app.pauta.domain.error.failConflict
 import app.pauta.domain.error.failDuplicate
 import app.pauta.domain.error.failNotFound
 import app.pauta.domain.error.failValidation
@@ -13,23 +14,29 @@ import app.pauta.domain.model.DataOrigin
 import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
 import app.pauta.domain.model.GradeUnit
+import app.pauta.domain.model.OfficialTermBounds
+import app.pauta.domain.model.RecurrenceEditScope
 import app.pauta.domain.model.TermStatus
+import app.pauta.domain.model.UfrnCampus
 import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.repository.TransactionRunner
 import app.pauta.domain.rules.GradeParseResult
 import app.pauta.domain.rules.GradeValidator
+import app.pauta.domain.rules.StudyScheduleRules
 import app.pauta.domain.rules.TermCodeValidator
 import app.pauta.domain.time.TimeProvider
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
+import java.util.UUID
 
 class AcademicService(
     private val repository: PautaRepository,
     private val preferencesRepository: PreferencesRepository,
     private val transactions: TransactionRunner,
     private val time: TimeProvider,
+    private val officialTermBoundsLookup: (String) -> OfficialTermBounds? = { null },
 ) {
     /**
      * Cadastra uma nova disciplina com o mínimo essencial (nome e semestre).
@@ -66,11 +73,14 @@ class AcademicService(
             val termId = if (existingTerm != null) {
                 existingTerm.id
             } else {
+                val bounds = officialTermBoundsLookup(cleanTerm)
                 repository.insertTerm(
                     AcademicTerm(
                         code = cleanTerm,
+                        startDate = bounds?.startDate,
+                        endDate = bounds?.endDate,
                         status = TermStatus.ACTIVE,
-                        origin = DataOrigin.MANUAL,
+                        origin = if (bounds != null) DataOrigin.INSTITUTIONAL_CALENDAR else DataOrigin.MANUAL,
                         createdAt = now,
                         updatedAt = now,
                     ),
@@ -248,17 +258,28 @@ class AcademicService(
     /**
      * Atualiza uma unidade avaliativa usando entrada textual com vírgula ou ponto.
      * Vazio limpa a nota (`null`), distinto de zero (`0.0`).
+     * Quando `rawWeight` é informado (não nulo), valida e atualiza também o peso opcional.
      */
-    suspend fun updateGradeUnit(unitId: Long, rawScore: String) {
-        val parsed = when (val result = GradeValidator.parseAndValidate(rawScore, allowEmpty = true)) {
+    suspend fun updateGradeUnit(unitId: Long, rawScore: String, rawWeight: String? = null) {
+        val parsedScore = when (val result = GradeValidator.parseAndValidate(rawScore, allowEmpty = true)) {
             is GradeParseResult.Valid -> result.score
             is GradeParseResult.Invalid -> failValidation(result.message)
+        }
+        val shouldUpdateWeight = rawWeight != null
+        val parsedWeight = if (shouldUpdateWeight) {
+            when (val result = GradeValidator.parseWeight(rawWeight!!)) {
+                is GradeParseResult.Valid -> result.score
+                is GradeParseResult.Invalid -> failValidation(result.message)
+            }
+        } else {
+            null
         }
         transactions.runInTransaction {
             val current = repository.getGradeUnit(unitId) ?: failNotFound("Unidade não encontrada.")
             repository.updateGradeUnit(
                 current.copy(
-                    score = parsed,
+                    score = parsedScore,
+                    weight = if (shouldUpdateWeight) parsedWeight else current.weight,
                     origin = DataOrigin.MANUAL,
                     updatedAt = time.now(),
                 ),
@@ -299,9 +320,48 @@ class AcademicService(
         }
     }
 
+    /**
+     * Atualiza uma falta registrada (data, horas-aula e observação).
+     * Retorna o registro anterior para permitir Desfazer se necessário.
+     */
+    suspend fun updateAbsence(
+        absenceId: Long,
+        date: LocalDate,
+        hoursCount: Int,
+        note: String? = null,
+    ): AbsenceRecord {
+        if (hoursCount < 1) {
+            failValidation("Informe pelo menos 1 hora-aula.")
+        }
+        return transactions.runInTransaction {
+            val current = repository.getAbsence(absenceId) ?: failNotFound("Falta não encontrada.")
+            repository.updateAbsence(
+                current.copy(
+                    date = date,
+                    hoursCount = hoursCount,
+                    note = note?.trim()?.takeIf { it.isNotEmpty() },
+                ),
+            )
+            current
+        }
+    }
+
     suspend fun deleteAbsenceById(absenceId: Long) {
         repository.deleteAbsence(absenceId)
     }
+
+    suspend fun deleteAbsenceReturningSnapshot(absenceId: Long): AbsenceRecord? =
+        transactions.runInTransaction {
+            val current = repository.getAbsence(absenceId) ?: return@runInTransaction null
+            repository.deleteAbsence(absenceId)
+            current
+        }
+
+    suspend fun restoreAbsence(record: AbsenceRecord): Long =
+        transactions.runInTransaction {
+            repository.getCourse(record.courseId) ?: failNotFound("Disciplina não encontrada.")
+            repository.insertAbsence(record)
+        }
 
     suspend fun createEvent(
         type: EventType,
@@ -349,7 +409,405 @@ class AcademicService(
         )
     }
 
+    suspend fun updateEvent(
+        eventId: Long,
+        type: EventType,
+        title: String,
+        date: LocalDate,
+        endDate: LocalDate? = null,
+        isAllDay: Boolean = false,
+        startTime: LocalTime? = null,
+        endTime: LocalTime? = null,
+        location: String? = null,
+        description: String? = null,
+        courseId: Long? = null,
+        unitNumber: Int? = null,
+        status: EventStatus? = null,
+    ) {
+        val cleanTitle = title.trim()
+        if (cleanTitle.isEmpty()) failValidation("Informe o título do compromisso.")
+        if (endDate != null && endDate.isBefore(date)) {
+            failValidation("A data final não pode ser anterior à data inicial.")
+        }
+        if (!isAllDay && startTime != null && endTime != null && !endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        transactions.runInTransaction {
+            val current = repository.getEvent(eventId) ?: failNotFound("Compromisso não encontrado.")
+            if (courseId != null && repository.getCourse(courseId) == null) {
+                failNotFound("Disciplina selecionada não encontrada.")
+            }
+            repository.updateEvent(
+                current.copy(
+                    courseId = courseId,
+                    unitNumber = unitNumber,
+                    type = type,
+                    title = cleanTitle,
+                    date = date,
+                    endDate = endDate,
+                    isAllDay = isAllDay,
+                    startTime = if (isAllDay) null else startTime,
+                    endTime = if (isAllDay) null else endTime,
+                    location = location?.trim()?.takeIf { it.isNotEmpty() },
+                    description = description?.trim()?.takeIf { it.isNotEmpty() },
+                    status = status ?: current.status,
+                    updatedAt = time.now(),
+                ),
+            )
+        }
+    }
+
     suspend fun deleteEvent(eventId: Long) {
         repository.deleteEvent(eventId)
+    }
+
+    suspend fun deleteEventReturningSnapshot(eventId: Long): AcademicEvent? =
+        transactions.runInTransaction {
+            val current = repository.getEvent(eventId) ?: return@runInTransaction null
+            repository.deleteEvent(eventId)
+            current
+        }
+
+    suspend fun restoreEvent(event: AcademicEvent): Long =
+        repository.insertEvent(event)
+
+    suspend fun restoreEvents(events: List<AcademicEvent>) {
+        if (events.isEmpty()) return
+        transactions.runInTransaction {
+            for (event in events) {
+                repository.insertEvent(event)
+            }
+        }
+    }
+
+    /**
+     * Cadastra horário de estudo pontual ou recorrente semanalmente (inclui sáb/dom).
+     * Verifica conflitos contra aulas (nos limites letivos e dias sem suspensão), avaliações
+     * e compromissos/estudos existentes sem reorganizar automaticamente a agenda.
+     */
+    suspend fun createStudySchedule(
+        title: String?,
+        courseId: Long?,
+        startDate: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        repeatWeekly: Boolean,
+        daysOfWeek: Set<DayOfWeek>,
+        untilDate: LocalDate?,
+        skipConflictingDates: Boolean = false,
+    ): List<Long> {
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val effectiveDays = if (repeatWeekly) daysOfWeek else setOf(startDate.dayOfWeek)
+        if (repeatWeekly) {
+            if (effectiveDays.isEmpty()) {
+                failValidation("Selecione pelo menos um dia da semana.")
+            }
+            if (untilDate == null || untilDate.isBefore(startDate)) {
+                failValidation("Informe uma data final igual ou posterior à data inicial.")
+            }
+        }
+        val targetDates = if (repeatWeekly) {
+            try {
+                StudyScheduleRules.expandWeeklyDates(startDate, untilDate!!, effectiveDays)
+            } catch (e: IllegalArgumentException) {
+                failValidation(e.message ?: "Período de recorrência inválido.")
+            }
+        } else {
+            listOf(startDate)
+        }
+        if (targetDates.isEmpty()) {
+            failValidation("Nenhuma ocorrência encontrada nos dias e período selecionados.")
+        }
+
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+        val now = time.now()
+
+        return transactions.runInTransaction {
+            val course = courseId?.let {
+                repository.getCourse(it) ?: failNotFound("Disciplina selecionada não encontrada.")
+            }
+            val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: course?.let { "Estudo · ${it.name}" }
+                ?: "Estudo"
+
+            val ctx = loadConflictContext()
+            val conflicts = StudyScheduleRules.detectConflicts(
+                dates = targetDates,
+                startTime = startTime,
+                endTime = endTime,
+                activeTerm = ctx.activeTerm,
+                activeTermCourses = ctx.activeCourses,
+                classSchedules = ctx.schedules,
+                events = ctx.events,
+                institutionalEvents = ctx.institutionalEvents,
+                officialBounds = ctx.officialBounds,
+            )
+
+            val datesToSave = if (conflicts.isEmpty()) {
+                targetDates
+            } else if (repeatWeekly && skipConflictingDates) {
+                val conflictedDates = conflicts.map { it.date }.toSet()
+                val freeDates = targetDates.filterNot { it in conflictedDates }
+                if (freeDates.isEmpty()) {
+                    failConflict("Todas as datas selecionadas têm conflito de horário.", conflicts)
+                }
+                freeDates
+            } else {
+                failConflict("Há conflito com compromissos já agendados.", conflicts)
+            }
+
+            val groupId = if (repeatWeekly) UUID.randomUUID().toString() else null
+            val daysMask = if (repeatWeekly) StudyScheduleRules.encodeDaysMask(effectiveDays) else null
+            val recUntil = if (repeatWeekly) untilDate else null
+
+            datesToSave.map { date ->
+                repository.insertEvent(
+                    AcademicEvent(
+                        courseId = course?.id,
+                        type = EventType.STUDY,
+                        title = cleanTitle,
+                        date = date,
+                        isAllDay = false,
+                        startTime = startTime,
+                        endTime = endTime,
+                        location = cleanLocation,
+                        status = EventStatus.PLANNED,
+                        origin = DataOrigin.MANUAL,
+                        createdAt = now,
+                        updatedAt = now,
+                        recurrenceGroupId = groupId,
+                        recurrenceDaysMask = daysMask,
+                        recurrenceUntil = recUntil,
+                        isRecurrenceException = false,
+                    ),
+                )
+            }
+        }
+    }
+
+    /**
+     * Edita uma ocorrência isolada (marcando como exceção se pertencer a uma série)
+     * ou toda a série recorrente de forma transacional.
+     */
+    suspend fun updateStudyEvent(
+        eventId: Long,
+        scope: RecurrenceEditScope,
+        title: String?,
+        courseId: Long?,
+        date: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        status: EventStatus,
+        repeatWeekly: Boolean,
+        daysOfWeek: Set<DayOfWeek>,
+        untilDate: LocalDate?,
+        skipConflictingDates: Boolean = false,
+    ) {
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+        val now = time.now()
+
+        transactions.runInTransaction {
+            val current = repository.getEvent(eventId) ?: failNotFound("Horário de estudo não encontrado.")
+            val course = courseId?.let {
+                repository.getCourse(it) ?: failNotFound("Disciplina selecionada não encontrada.")
+            }
+            val cleanTitle = title?.trim()?.takeIf { it.isNotEmpty() }
+                ?: course?.let { "Estudo · ${it.name}" }
+                ?: "Estudo"
+            val ctx = loadConflictContext()
+
+            val groupId = current.recurrenceGroupId
+            if (scope == RecurrenceEditScope.SINGLE_OCCURRENCE || groupId == null) {
+                val conflicts = StudyScheduleRules.detectConflicts(
+                    dates = listOf(date),
+                    startTime = startTime,
+                    endTime = endTime,
+                    activeTerm = ctx.activeTerm,
+                    activeTermCourses = ctx.activeCourses,
+                    classSchedules = ctx.schedules,
+                    events = ctx.events,
+                    institutionalEvents = ctx.institutionalEvents,
+                    officialBounds = ctx.officialBounds,
+                    ignoreEventIds = setOf(current.id),
+                )
+                if (conflicts.isNotEmpty()) {
+                    failConflict("Há conflito com compromissos já agendados.", conflicts)
+                }
+                repository.updateEvent(
+                    current.copy(
+                        courseId = course?.id,
+                        title = cleanTitle,
+                        date = date,
+                        startTime = startTime,
+                        endTime = endTime,
+                        location = cleanLocation,
+                        status = status,
+                        updatedAt = now,
+                        isRecurrenceException = groupId != null,
+                    ),
+                )
+            } else {
+                val series = repository.getEventsByRecurrenceGroup(groupId)
+                val seriesIds = series.map { it.id }.toSet()
+                val effectiveDays = if (repeatWeekly) daysOfWeek else setOf(date.dayOfWeek)
+                val effectiveUntil = if (repeatWeekly) {
+                    untilDate ?: current.recurrenceUntil ?: series.maxOfOrNull { it.date } ?: date
+                } else {
+                    date
+                }
+                if (effectiveDays.isEmpty()) {
+                    failValidation("Selecione pelo menos um dia da semana.")
+                }
+                if (effectiveUntil.isBefore(date)) {
+                    failValidation("A data final deve ser igual ou posterior à data inicial.")
+                }
+                val expandedDates = if (repeatWeekly) {
+                    try {
+                        StudyScheduleRules.expandWeeklyDates(date, effectiveUntil, effectiveDays)
+                    } catch (e: IllegalArgumentException) {
+                        failValidation(e.message ?: "Período de recorrência inválido.")
+                    }
+                } else {
+                    listOf(date)
+                }
+                val conflicts = StudyScheduleRules.detectConflicts(
+                    dates = expandedDates,
+                    startTime = startTime,
+                    endTime = endTime,
+                    activeTerm = ctx.activeTerm,
+                    activeTermCourses = ctx.activeCourses,
+                    classSchedules = ctx.schedules,
+                    events = ctx.events,
+                    institutionalEvents = ctx.institutionalEvents,
+                    officialBounds = ctx.officialBounds,
+                    ignoreEventIds = seriesIds,
+                )
+                val datesToSave = if (conflicts.isEmpty()) {
+                    expandedDates
+                } else if (repeatWeekly && skipConflictingDates) {
+                    val conflictedDates = conflicts.map { it.date }.toSet()
+                    val freeDates = expandedDates.filterNot { it in conflictedDates }
+                    if (freeDates.isEmpty()) {
+                        failConflict("Todas as datas selecionadas têm conflito de horário.", conflicts)
+                    }
+                    freeDates
+                } else {
+                    failConflict("Há conflito com compromissos já agendados.", conflicts)
+                }
+
+                val existingByDate = series.associateBy { it.date }
+                val targetSet = datesToSave.toSet()
+                val daysMask = if (repeatWeekly) StudyScheduleRules.encodeDaysMask(effectiveDays) else null
+                val newGroupId = if (repeatWeekly) groupId else null
+                val newUntil = if (repeatWeekly) effectiveUntil else null
+
+                for (oldEvent in series) {
+                    if (oldEvent.date !in targetSet) {
+                        repository.deleteEvent(oldEvent.id)
+                    }
+                }
+                for (d in datesToSave) {
+                    val match = existingByDate[d]
+                    if (match != null) {
+                        repository.updateEvent(
+                            match.copy(
+                                courseId = course?.id,
+                                title = cleanTitle,
+                                startTime = startTime,
+                                endTime = endTime,
+                                location = cleanLocation,
+                                status = if (match.status == EventStatus.DONE) EventStatus.DONE else status,
+                                updatedAt = now,
+                                recurrenceGroupId = newGroupId,
+                                recurrenceDaysMask = daysMask,
+                                recurrenceUntil = newUntil,
+                                isRecurrenceException = false,
+                            ),
+                        )
+                    } else {
+                        repository.insertEvent(
+                            AcademicEvent(
+                                courseId = course?.id,
+                                type = EventType.STUDY,
+                                title = cleanTitle,
+                                date = d,
+                                isAllDay = false,
+                                startTime = startTime,
+                                endTime = endTime,
+                                location = cleanLocation,
+                                status = status,
+                                origin = DataOrigin.MANUAL,
+                                createdAt = now,
+                                updatedAt = now,
+                                recurrenceGroupId = newGroupId,
+                                recurrenceDaysMask = daysMask,
+                                recurrenceUntil = newUntil,
+                                isRecurrenceException = false,
+                            ),
+                        )
+                    }
+                }
+            }
+        }
+    }
+
+    suspend fun deleteStudyEvent(eventId: Long, scope: RecurrenceEditScope): List<AcademicEvent> =
+        transactions.runInTransaction {
+            val current = repository.getEvent(eventId) ?: return@runInTransaction emptyList()
+            val groupId = current.recurrenceGroupId
+            if (scope == RecurrenceEditScope.ENTIRE_SERIES && groupId != null) {
+                val all = repository.getEventsByRecurrenceGroup(groupId)
+                repository.deleteEventsByRecurrenceGroup(groupId)
+                all
+            } else {
+                repository.deleteEvent(current.id)
+                listOf(current)
+            }
+        }
+
+    suspend fun updateInstitutionalCampus(campus: UfrnCampus) {
+        repository.updateInstitutionalCampus(campus)
+    }
+
+    private data class ConflictContext(
+        val activeTerm: AcademicTerm?,
+        val activeCourses: List<CourseOffering>,
+        val schedules: List<ClassSchedule>,
+        val events: List<AcademicEvent>,
+        val institutionalEvents: List<app.pauta.domain.model.InstitutionalCalendarEvent>,
+        val officialBounds: OfficialTermBounds?,
+    )
+
+    private suspend fun loadConflictContext(): ConflictContext {
+        val terms = repository.getAllTerms()
+        val prefs = preferencesRepository.getPreferences()
+        val activeTerm = terms.firstOrNull { it.id == prefs.activeTermId }
+            ?: terms.firstOrNull { it.status == TermStatus.ACTIVE }
+            ?: terms.firstOrNull()
+        val courses = repository.getAllCourses()
+        val activeCourses = if (activeTerm != null) {
+            courses.filter { it.termId == activeTerm.id }
+        } else {
+            courses
+        }
+        val meta = repository.getInstitutionalMeta()
+        val rawInst = repository.getInstitutionalEvents()
+        val campus = meta?.campus ?: UfrnCampus.NATAL
+        val instEvents = StudyScheduleRules.filterInstitutionalEventsForCampus(rawInst, campus)
+        return ConflictContext(
+            activeTerm = activeTerm,
+            activeCourses = activeCourses,
+            schedules = repository.getAllSchedules(),
+            events = repository.getAllEvents(),
+            institutionalEvents = instEvents,
+            officialBounds = activeTerm?.let { officialTermBoundsLookup(it.code) },
+        )
     }
 }

@@ -1,6 +1,10 @@
 package app.pauta.ui.theme
 
 import android.app.Activity
+import android.graphics.Color as AndroidColor
+import androidx.activity.ComponentActivity
+import androidx.activity.SystemBarStyle
+import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
@@ -9,7 +13,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
-import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
@@ -112,11 +116,29 @@ fun PautaTheme(
 fun PautaSystemBars(isDarkTheme: Boolean) {
     val view = LocalView.current
     if (!view.isInEditMode) {
-        LaunchedEffect(isDarkTheme) {
-            val window = (view.context as? Activity)?.window ?: return@LaunchedEffect
-            val controller = WindowCompat.getInsetsController(window, view)
-            controller.isAppearanceLightStatusBars = !isDarkTheme
-            controller.isAppearanceLightNavigationBars = !isDarkTheme
+        DisposableEffect(isDarkTheme, view) {
+            val activity = view.context as? Activity
+            val componentActivity = activity as? ComponentActivity
+            val applyBars = {
+                val style = if (isDarkTheme) {
+                    SystemBarStyle.dark(AndroidColor.TRANSPARENT)
+                } else {
+                    SystemBarStyle.light(AndroidColor.TRANSPARENT, AndroidColor.TRANSPARENT)
+                }
+                componentActivity?.enableEdgeToEdge(
+                    statusBarStyle = style,
+                    navigationBarStyle = style,
+                )
+                activity?.window?.let { window ->
+                    val controller = WindowCompat.getInsetsController(window, window.decorView)
+                    controller.isAppearanceLightStatusBars = !isDarkTheme
+                    controller.isAppearanceLightNavigationBars = !isDarkTheme
+                }
+            }
+            applyBars()
+            // Reaplica após ViewRootImpl/SplashScreen no Android 17 / One UI 9.0.
+            view.post { applyBars() }
+            onDispose { }
         }
     }
 }

@@ -7,6 +7,7 @@ import app.pauta.domain.error.DomainException
 import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.CourseDetails
+import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.repository.PautaRepository
@@ -15,6 +16,7 @@ import app.pauta.domain.rules.GradeParseResult
 import app.pauta.domain.rules.GradeValidator
 import app.pauta.domain.service.AcademicService
 import app.pauta.domain.time.TimeProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -22,6 +24,7 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.DayOfWeek
@@ -30,6 +33,9 @@ import java.time.LocalTime
 
 sealed class CourseDetailFeedback {
     data class AbsenceRegistered(val absenceId: Long, val hoursCount: Int) : CourseDetailFeedback()
+    data class AbsenceDeleted(val snapshot: AbsenceRecord) : CourseDetailFeedback()
+    data class AbsenceUpdated(val previous: AbsenceRecord) : CourseDetailFeedback()
+    data class EventDeleted(val snapshot: AcademicEvent) : CourseDetailFeedback()
     data class Message(val text: String) : CourseDetailFeedback()
     data object CourseDeleted : CourseDetailFeedback()
 }
@@ -57,15 +63,6 @@ class CourseDetailViewModel(
 
     private val _isSaving = MutableStateFlow(false)
     val isSaving: StateFlow<Boolean> = _isSaving
-
-    private data class DetailData(
-        val course: app.pauta.domain.model.CourseOffering?,
-        val terms: List<app.pauta.domain.model.AcademicTerm>,
-        val units: List<GradeUnit>,
-        val schedules: List<app.pauta.domain.model.ClassSchedule>,
-        val absences: List<AbsenceRecord>,
-        val events: List<AcademicEvent>,
-    )
 
     private val part1 = combine(
         repository.observeCourse(courseId),
@@ -105,9 +102,9 @@ class CourseDetailViewModel(
             details = details,
             today = time.today(),
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(30_000L),
         initialValue = CourseDetailUiState(today = time.today()),
     )
 
@@ -115,18 +112,30 @@ class CourseDetailViewModel(
         _gradeError.value = null
     }
 
-    fun saveGrade(unitId: Long, rawScore: String, onSuccess: () -> Unit) {
+    fun saveGrade(
+        unitId: Long,
+        rawScore: String,
+        rawWeight: String? = null,
+        onSuccess: () -> Unit,
+    ) {
         if (_isSaving.value) return
-        val validation = GradeValidator.parseAndValidate(rawScore, allowEmpty = true)
-        if (validation is GradeParseResult.Invalid) {
-            _gradeError.value = validation.message
+        val scoreValidation = GradeValidator.parseAndValidate(rawScore, allowEmpty = true)
+        if (scoreValidation is GradeParseResult.Invalid) {
+            _gradeError.value = scoreValidation.message
             return
+        }
+        if (rawWeight != null) {
+            val weightValidation = GradeValidator.parseWeight(rawWeight)
+            if (weightValidation is GradeParseResult.Invalid) {
+                _gradeError.value = weightValidation.message
+                return
+            }
         }
         _isSaving.value = true
         _gradeError.value = null
         viewModelScope.launch {
             try {
-                service.updateGradeUnit(unitId, rawScore)
+                service.updateGradeUnit(unitId, rawScore, rawWeight)
                 _feedback.emit(CourseDetailFeedback.Message("Nota salva"))
                 onSuccess()
             } catch (e: DomainException) {
@@ -153,7 +162,7 @@ class CourseDetailViewModel(
         }
     }
 
-    fun registerAbsence(date: LocalDate, hoursCount: Int, onSuccess: () -> Unit) {
+    fun registerAbsence(date: LocalDate, hoursCount: Int, note: String? = null, onSuccess: () -> Unit) {
         if (_isSaving.value) return
         _isSaving.value = true
         viewModelScope.launch {
@@ -162,6 +171,7 @@ class CourseDetailViewModel(
                     courseId = courseId,
                     date = date,
                     hoursCount = hoursCount,
+                    note = note,
                 )
                 onSuccess()
                 _feedback.emit(CourseDetailFeedback.AbsenceRegistered(absenceId = id, hoursCount = hoursCount))
@@ -170,6 +180,48 @@ class CourseDetailViewModel(
             } finally {
                 _isSaving.value = false
             }
+        }
+    }
+
+    fun updateAbsence(
+        absenceId: Long,
+        date: LocalDate,
+        hoursCount: Int,
+        note: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_isSaving.value) return
+        _isSaving.value = true
+        viewModelScope.launch {
+            try {
+                val previous = service.updateAbsence(
+                    absenceId = absenceId,
+                    date = date,
+                    hoursCount = hoursCount,
+                    note = note,
+                )
+                onSuccess()
+                _feedback.emit(CourseDetailFeedback.AbsenceUpdated(previous))
+            } catch (e: DomainException) {
+                onError(e.message ?: "Erro ao atualizar falta.")
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
+    fun undoAbsenceUpdate(previous: AbsenceRecord) {
+        viewModelScope.launch {
+            runCatching {
+                service.updateAbsence(
+                    absenceId = previous.id,
+                    date = previous.date,
+                    hoursCount = previous.hoursCount,
+                    note = previous.note,
+                )
+            }
+            _feedback.emit(CourseDetailFeedback.Message("Alteração desfeita"))
         }
     }
 
@@ -182,8 +234,17 @@ class CourseDetailViewModel(
 
     fun deleteAbsence(absenceId: Long) {
         viewModelScope.launch {
-            service.deleteAbsenceById(absenceId)
-            _feedback.emit(CourseDetailFeedback.Message("Falta removida"))
+            val snapshot = service.deleteAbsenceReturningSnapshot(absenceId)
+            if (snapshot != null) {
+                _feedback.emit(CourseDetailFeedback.AbsenceDeleted(snapshot))
+            }
+        }
+    }
+
+    fun restoreAbsence(snapshot: AbsenceRecord) {
+        viewModelScope.launch {
+            runCatching { service.restoreAbsence(snapshot) }
+            _feedback.emit(CourseDetailFeedback.Message("Falta restaurada"))
         }
     }
 
@@ -192,6 +253,9 @@ class CourseDetailViewModel(
         title: String,
         date: LocalDate,
         startTime: LocalTime?,
+        endTime: LocalTime? = null,
+        location: String? = null,
+        unitNumber: Int? = null,
         description: String?,
         onSuccess: (createdEventId: Long) -> Unit,
         onError: (String) -> Unit,
@@ -206,9 +270,11 @@ class CourseDetailViewModel(
                     date = date,
                     isAllDay = startTime == null,
                     startTime = startTime,
-                    endTime = startTime?.plusMinutes(100),
+                    endTime = endTime ?: startTime?.plusMinutes(100),
+                    location = location,
                     description = description,
                     courseId = courseId,
+                    unitNumber = unitNumber,
                 )
                 onSuccess(createdId)
                 _feedback.emit(CourseDetailFeedback.Message("Avaliação adicionada"))
@@ -220,10 +286,61 @@ class CourseDetailViewModel(
         }
     }
 
+    fun updateAssessment(
+        eventId: Long,
+        type: EventType,
+        title: String,
+        date: LocalDate,
+        startTime: LocalTime?,
+        endTime: LocalTime?,
+        location: String?,
+        unitNumber: Int?,
+        description: String?,
+        status: EventStatus? = null,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) {
+        if (_isSaving.value) return
+        _isSaving.value = true
+        viewModelScope.launch {
+            try {
+                service.updateEvent(
+                    eventId = eventId,
+                    type = type,
+                    title = title,
+                    date = date,
+                    isAllDay = startTime == null,
+                    startTime = startTime,
+                    endTime = if (startTime != null) endTime ?: startTime.plusMinutes(100) else null,
+                    location = location,
+                    description = description,
+                    courseId = courseId,
+                    unitNumber = unitNumber,
+                    status = status,
+                )
+                onSuccess()
+                _feedback.emit(CourseDetailFeedback.Message("Avaliação atualizada"))
+            } catch (e: DomainException) {
+                onError(e.message ?: "Verifique os dados informados.")
+            } finally {
+                _isSaving.value = false
+            }
+        }
+    }
+
     fun deleteEvent(eventId: Long) {
         viewModelScope.launch {
-            service.deleteEvent(eventId)
-            _feedback.emit(CourseDetailFeedback.Message("Avaliação removida"))
+            val snapshot = service.deleteEventReturningSnapshot(eventId)
+            if (snapshot != null) {
+                _feedback.emit(CourseDetailFeedback.EventDeleted(snapshot))
+            }
+        }
+    }
+
+    fun restoreEvent(snapshot: AcademicEvent) {
+        viewModelScope.launch {
+            runCatching { service.restoreEvent(snapshot) }
+            _feedback.emit(CourseDetailFeedback.Message("Avaliação restaurada"))
         }
     }
 

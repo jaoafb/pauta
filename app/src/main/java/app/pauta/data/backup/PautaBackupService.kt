@@ -241,7 +241,7 @@ class PautaBackupService(
         val preview = BackupPreview(
             fileName = fileName,
             createdAt = snapshot.createdAt,
-            schemaVersion = PautaBackupFormat.SCHEMA_VERSION,
+            schemaVersion = snapshot.schemaVersion,
             termCount = snapshot.terms.size,
             courseCount = snapshot.courses.size,
             eventCount = snapshot.events.size,

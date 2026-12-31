@@ -14,14 +14,20 @@ import app.pauta.domain.model.DayScheduleItem
 import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
 import app.pauta.domain.model.GradeSummary
+import app.pauta.domain.model.GradeSimulationResult
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.HomeAgenda
 import app.pauta.domain.model.IndicatorOverview
 import app.pauta.domain.model.IndicatorPoint
 import app.pauta.domain.model.IndicatorSnapshot
+import app.pauta.domain.model.InstitutionalCalendarEvent
 import app.pauta.domain.model.MakeupSimulationResult
+import app.pauta.domain.model.OfficialTermBounds
+import app.pauta.domain.model.RequiredGradeGuidance
+import app.pauta.domain.model.RequiredGradeStatus
 import app.pauta.domain.model.SemesterAverageResult
 import app.pauta.domain.model.SemesterHistorySummary
+import app.pauta.domain.model.SimulatedUnitInput
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.DayOfWeek
@@ -62,6 +68,23 @@ object GradeValidator {
             return GradeParseResult.Invalid("Use no máximo uma casa decimal (ex.: 8,7).")
         }
         return GradeParseResult.Valid(parsed.setScale(1, RoundingMode.UNNECESSARY))
+    }
+
+    /**
+     * Valida peso opcional da unidade (vazio = `null`, positivo até 100).
+     * Aceita vírgula ou ponto.
+     */
+    fun parseWeight(raw: String): GradeParseResult {
+        val cleaned = raw.trim().replace(',', '.')
+        if (cleaned.isEmpty()) return GradeParseResult.Valid(null)
+        val parsed = cleaned.toBigDecimalOrNull()
+            ?: return GradeParseResult.Invalid("Digite um peso válido (ex.: 1 ou 2,5).")
+        if (parsed.compareTo(BigDecimal.ZERO) <= 0 || parsed.compareTo(BigDecimal("100")) > 0) {
+            return GradeParseResult.Invalid("O peso deve ser maior que 0 e até 100.")
+        }
+        val normalized = parsed.stripTrailingZeros()
+        val finalValue = if (normalized.scale() <= 0) normalized.setScale(0) else normalized
+        return GradeParseResult.Valid(finalValue)
     }
 }
 
@@ -208,6 +231,216 @@ object AcademicCalculator {
     }
 
     /**
+     * Simulador completo de médias conforme Resolução UFRN nº 016/2023-CONSEPE
+     * (arts. 100, 102, 103, 113–117 e 120). Não persiste nenhuma alteração.
+     */
+    fun simulateGrades(
+        units: List<SimulatedUnitInput>,
+        desiredAverage: BigDecimal = DIRECT_APPROVAL_AVERAGE,
+        makeupScore: BigDecimal? = null,
+        attendanceExceeded: Boolean = false,
+    ): GradeSimulationResult {
+        if (units.isEmpty()) {
+            return GradeSimulationResult(
+                projectedAverage = null,
+                usesEqualWeights = true,
+                filledUnitsCount = 0,
+                totalUnitsCount = 0,
+                meetsDirectApproval = null,
+                eligibleForMakeup = null,
+                blockedByAttendance = attendanceExceeded,
+                guidance = null,
+                makeupRequiredScore = null,
+                makeupPossible = false,
+                makeupSimulation = null,
+            )
+        }
+
+        val allWeightsValid = units.all { it.weight != null && it.weight > BigDecimal.ZERO }
+        val usesEqualWeights = !allWeightsValid
+        fun weightOf(u: SimulatedUnitInput): BigDecimal =
+            if (allWeightsValid) u.weight!! else BigDecimal.ONE
+
+        val effectiveScores = units.map { u -> u to (u.realScore ?: u.simulatedScore) }
+        val filled = effectiveScores.filter { it.second != null }
+        val remaining = effectiveScores.filter { it.second == null }
+
+        val rawProjected = if (filled.isNotEmpty()) {
+            val weightedSum = filled.fold(BigDecimal.ZERO) { acc, (u, score) ->
+                acc.add(score!!.multiply(weightOf(u)))
+            }
+            val totalWeight = filled.fold(BigDecimal.ZERO) { acc, (u, _) ->
+                acc.add(weightOf(u))
+            }
+            weightedSum.divide(totalWeight, 6, RoundingMode.HALF_UP)
+        } else {
+            null
+        }
+        val projectedAverage = rawProjected?.setScale(1, RoundingMode.HALF_UP)
+
+        val allFilled = remaining.isEmpty()
+        val meetsDirect = if (allFilled && rawProjected != null) {
+            !attendanceExceeded &&
+                rawProjected.compareTo(DIRECT_APPROVAL_AVERAGE) >= 0 &&
+                filled.all { it.second!!.compareTo(MIN_UNIT_FOR_DIRECT_APPROVAL) >= 0 }
+        } else {
+            null
+        }
+
+        val isSingleUnit = units.size == 1
+        val eligibleForMakeup = if (allFilled && rawProjected != null && meetsDirect == false) {
+            !attendanceExceeded && (isSingleUnit || rawProjected.compareTo(MAKEUP_ELIGIBILITY_AVERAGE) >= 0)
+        } else {
+            null
+        }
+
+        // Cálculo da nota necessária nas unidades restantes para atingir `desiredAverage`.
+        val target = desiredAverage.coerceIn(BigDecimal.ZERO, BigDecimal("10.0"))
+        val requiresMinUnitRule = target.compareTo(DIRECT_APPROVAL_AVERAGE) >= 0
+        val blockingLowUnit = if (requiresMinUnitRule) {
+            filled.firstOrNull { it.second!!.compareTo(MIN_UNIT_FOR_DIRECT_APPROVAL) < 0 }
+        } else {
+            null
+        }
+
+        val guidance = when {
+            blockingLowUnit != null -> RequiredGradeGuidance(
+                desiredAverage = target.setScale(1, RoundingMode.HALF_UP),
+                status = RequiredGradeStatus.BLOCKED_BY_MIN_UNIT,
+                requiredPerUnit = null,
+                minUnitConstraintApplied = true,
+                blockingUnitLabel = blockingLowUnit.first.label,
+                blockingUnitScore = blockingLowUnit.second,
+                remainingUnitsCount = remaining.size,
+            )
+            remaining.isEmpty() -> RequiredGradeGuidance(
+                desiredAverage = target.setScale(1, RoundingMode.HALF_UP),
+                status = if (rawProjected != null && rawProjected.compareTo(target) >= 0) {
+                    RequiredGradeStatus.ALREADY_MET
+                } else {
+                    RequiredGradeStatus.IMPOSSIBLE
+                },
+                requiredPerUnit = null,
+                minUnitConstraintApplied = requiresMinUnitRule,
+                blockingUnitLabel = null,
+                blockingUnitScore = null,
+                remainingUnitsCount = 0,
+            )
+            else -> {
+                val totalWeightAll = units.fold(BigDecimal.ZERO) { acc, u -> acc.add(weightOf(u)) }
+                val filledWeightedSum = filled.fold(BigDecimal.ZERO) { acc, (u, score) ->
+                    acc.add(score!!.multiply(weightOf(u)))
+                }
+                val remainingWeight = remaining.fold(BigDecimal.ZERO) { acc, (u, _) ->
+                    acc.add(weightOf(u))
+                }
+                val neededSum = target.multiply(totalWeightAll).subtract(filledWeightedSum)
+                val rawNeeded = neededSum.divide(remainingWeight, 6, RoundingMode.CEILING)
+                val roundedNeeded = rawNeeded.setScale(1, RoundingMode.CEILING)
+                val minConstraintApplied = requiresMinUnitRule &&
+                    roundedNeeded.compareTo(MIN_UNIT_FOR_DIRECT_APPROVAL) < 0
+                val finalNeeded = if (minConstraintApplied) {
+                    MIN_UNIT_FOR_DIRECT_APPROVAL
+                } else {
+                    roundedNeeded.coerceAtLeast(BigDecimal.ZERO)
+                }
+                when {
+                    !minConstraintApplied && neededSum.compareTo(BigDecimal.ZERO) <= 0 ->
+                        RequiredGradeGuidance(
+                            desiredAverage = target.setScale(1, RoundingMode.HALF_UP),
+                            status = RequiredGradeStatus.ALREADY_MET,
+                            requiredPerUnit = BigDecimal("0.0"),
+                            minUnitConstraintApplied = false,
+                            blockingUnitLabel = null,
+                            blockingUnitScore = null,
+                            remainingUnitsCount = remaining.size,
+                        )
+                    finalNeeded.compareTo(BigDecimal("10.0")) > 0 ->
+                        RequiredGradeGuidance(
+                            desiredAverage = target.setScale(1, RoundingMode.HALF_UP),
+                            status = RequiredGradeStatus.IMPOSSIBLE,
+                            requiredPerUnit = finalNeeded,
+                            minUnitConstraintApplied = minConstraintApplied,
+                            blockingUnitLabel = null,
+                            blockingUnitScore = null,
+                            remainingUnitsCount = remaining.size,
+                        )
+                    else ->
+                        RequiredGradeGuidance(
+                            desiredAverage = target.setScale(1, RoundingMode.HALF_UP),
+                            status = RequiredGradeStatus.ACHIEVABLE,
+                            requiredPerUnit = finalNeeded.setScale(1, RoundingMode.HALF_UP),
+                            minUnitConstraintApplied = minConstraintApplied,
+                            blockingUnitLabel = null,
+                            blockingUnitScore = null,
+                            remainingUnitsCount = remaining.size,
+                        )
+                }
+            }
+        }
+
+        // Cálculo da nota mínima necessária na reposição (Arts. 116–117: substitui menor unidade;
+        // exige média final >= 5,0 e nota da reposição >= 4,0).
+        var makeupRequired: BigDecimal? = null
+        var makeupPossible = false
+        var makeupResult: MakeupSimulationResult? = null
+
+        if (allFilled && filled.isNotEmpty() && !attendanceExceeded && eligibleForMakeup == true) {
+            val lowestPair = filled.minBy { it.second!! }
+            val lowestUnit = lowestPair.first
+            val lowestWeight = weightOf(lowestUnit)
+            val totalWeightAll = units.fold(BigDecimal.ZERO) { acc, u -> acc.add(weightOf(u)) }
+            val otherSum = filled
+                .filterNot { it.first.unitNumber == lowestUnit.unitNumber }
+                .fold(BigDecimal.ZERO) { acc, (u, score) -> acc.add(score!!.multiply(weightOf(u))) }
+
+            val rawMakeupNeed = POST_MAKEUP_MIN_AVERAGE
+                .multiply(totalWeightAll)
+                .subtract(otherSum)
+                .divide(lowestWeight, 6, RoundingMode.CEILING)
+            val roundedMakeupNeed = rawMakeupNeed.setScale(1, RoundingMode.CEILING)
+                .coerceAtLeast(POST_MAKEUP_MIN_SCORE)
+            makeupRequired = roundedMakeupNeed
+            makeupPossible = roundedMakeupNeed.compareTo(BigDecimal("10.0")) <= 0
+
+            if (makeupScore != null) {
+                val replacedWeightedSum = filled.fold(BigDecimal.ZERO) { acc, (u, score) ->
+                    val effective = if (u.unitNumber == lowestUnit.unitNumber) {
+                        if (makeupScore > score!!) makeupScore else score
+                    } else {
+                        score!!
+                    }
+                    acc.add(effective.multiply(weightOf(u)))
+                }
+                val finalRaw = replacedWeightedSum.divide(totalWeightAll, 6, RoundingMode.HALF_UP)
+                val finalAvg = finalRaw.setScale(1, RoundingMode.HALF_UP)
+                val approvedAfterMakeup = !attendanceExceeded &&
+                    finalRaw.compareTo(POST_MAKEUP_MIN_AVERAGE) >= 0 &&
+                    makeupScore.compareTo(POST_MAKEUP_MIN_SCORE) >= 0
+                makeupResult = MakeupSimulationResult(
+                    replacedUnitLabel = lowestUnit.label,
+                    simulatedFinalAverage = finalAvg,
+                    meetsPostMakeupApproval = approvedAfterMakeup,
+                )
+            }
+        }
+
+        return GradeSimulationResult(
+            projectedAverage = projectedAverage,
+            usesEqualWeights = usesEqualWeights,
+            filledUnitsCount = filled.size,
+            totalUnitsCount = units.size,
+            meetsDirectApproval = meetsDirect,
+            eligibleForMakeup = eligibleForMakeup,
+            blockedByAttendance = attendanceExceeded,
+            guidance = guidance,
+            makeupRequiredScore = makeupRequired,
+            makeupPossible = makeupPossible,
+            makeupSimulation = makeupResult,
+        )
+    }
+
+    /**
      * Art. 126 / Anexo II: MC = média ponderada pela carga horária apenas dos componentes
      * concluídos com êxito (`APPROVED`), nota numérica e carga horária > 0.
      * Retorna precisão alta (4 casas) ou `null` se não houver denominador elegível.
@@ -330,26 +563,37 @@ object AgendaResolver {
         activeTermCourses: List<CourseOffering>,
         schedules: List<ClassSchedule>,
         events: List<AcademicEvent>,
+        activeTerm: AcademicTerm? = null,
+        officialTermBounds: OfficialTermBounds? = null,
+        institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
     ): List<DayScheduleItem> {
         val courseById = activeTermCourses.associateBy { it.id }
-        val classItems = schedules
-            .filter { it.dayOfWeek == date.dayOfWeek }
-            .mapNotNull { schedule ->
-                val course = courseById[schedule.courseId] ?: return@mapNotNull null
-                DayScheduleItem(
-                    key = "class_${schedule.id}_$date",
-                    kind = AgendaItemKind.CLASS,
-                    title = course.name,
-                    subtitle = course.code,
-                    date = date,
-                    startTime = schedule.startTime,
-                    endTime = schedule.endTime,
-                    isAllDay = false,
-                    location = schedule.location,
-                    courseId = course.id,
-                    eventId = null,
-                )
-            }
+        val activeInstitutionalOnDate = institutionalEvents.filter { isInstitutionalOnDate(it, date) }
+        val classesSuspended = activeInstitutionalOnDate.any { it.suspendsClasses }
+        val withinTermBounds = isDateWithinTermBounds(date, activeTerm, officialTermBounds)
+
+        val classItems = if (withinTermBounds && !classesSuspended) {
+            schedules
+                .filter { it.dayOfWeek == date.dayOfWeek }
+                .mapNotNull { schedule ->
+                    val course = courseById[schedule.courseId] ?: return@mapNotNull null
+                    DayScheduleItem(
+                        key = "class_${schedule.id}_$date",
+                        kind = AgendaItemKind.CLASS,
+                        title = course.name,
+                        subtitle = course.code,
+                        date = date,
+                        startTime = schedule.startTime,
+                        endTime = schedule.endTime,
+                        isAllDay = false,
+                        location = schedule.location,
+                        courseId = course.id,
+                        eventId = null,
+                    )
+                }
+        } else {
+            emptyList()
+        }
 
         val eventItems = events
             .filter { event ->
@@ -369,13 +613,33 @@ object AgendaResolver {
                     location = event.location,
                     courseId = event.courseId,
                     eventId = event.id,
+                    recurrenceGroupId = event.recurrenceGroupId,
+                    isRecurrenceException = event.isRecurrenceException,
                 )
             }
 
-        return (classItems + eventItems).sortedWith(
+        val institutionalItems = activeInstitutionalOnDate.map { inst ->
+            DayScheduleItem(
+                key = "inst_${inst.id}_$date",
+                kind = AgendaItemKind.INSTITUTIONAL,
+                title = inst.title,
+                subtitle = inst.description,
+                date = date,
+                startTime = null,
+                endTime = null,
+                isAllDay = true,
+                location = inst.campus?.label,
+                courseId = null,
+                eventId = null,
+                institutionalCategory = inst.category,
+            )
+        }
+
+        return (institutionalItems + classItems + eventItems).sortedWith(
             compareBy<DayScheduleItem>(
                 { !it.isAllDay },
                 { it.startTime ?: LocalTime.MIN },
+                { it.kind != AgendaItemKind.INSTITUTIONAL },
                 { it.title.lowercase() },
             ),
         )
@@ -388,8 +652,19 @@ object AgendaResolver {
         activeTermCourses: List<CourseOffering>,
         schedules: List<ClassSchedule>,
         events: List<AcademicEvent>,
+        activeTerm: AcademicTerm? = null,
+        officialTermBounds: OfficialTermBounds? = null,
+        institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
     ): HomeAgenda {
-        val todayItems = buildDayItems(today, activeTermCourses, schedules, events)
+        val todayItems = buildDayItems(
+            date = today,
+            activeTermCourses = activeTermCourses,
+            schedules = schedules,
+            events = events,
+            activeTerm = activeTerm,
+            officialTermBounds = officialTermBounds,
+            institutionalEvents = institutionalEvents,
+        )
         val todayClasses = todayItems.filter { it.kind == AgendaItemKind.CLASS }
         // Seleciona a aula atual (não encerrada) ou a próxima aula do dia.
         val nextClass = todayClasses.firstOrNull { item ->
@@ -439,6 +714,8 @@ object AgendaResolver {
                     location = event.location,
                     courseId = event.courseId,
                     eventId = event.id,
+                    recurrenceGroupId = event.recurrenceGroupId,
+                    isRecurrenceException = event.isRecurrenceException,
                 )
             }
 
@@ -454,13 +731,16 @@ object AgendaResolver {
 
     /**
      * Grade mensal Segunda a Domingo (`DayOfWeek.MONDAY`).
-     * Pré-indexa horários por `DayOfWeek` e eventos no intervalo para evitar O(dias × (horários + eventos)).
+     * Pré-indexa horários por `DayOfWeek`, limites do período e eventos no intervalo para evitar O(dias × (horários + eventos)).
      */
     fun buildMonthGrid(
         month: YearMonth,
         activeTermCourses: List<CourseOffering>,
         schedules: List<ClassSchedule>,
         events: List<AcademicEvent>,
+        activeTerm: AcademicTerm? = null,
+        officialTermBounds: OfficialTermBounds? = null,
+        institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
     ): CalendarMonthGrid {
         val firstOfMonth = month.atDay(1)
         val lastOfMonth = month.atEndOfMonth()
@@ -475,15 +755,34 @@ object AgendaResolver {
             }
         }
 
-        val weeks = mutableListOf<List<LocalDate>>()
+        val suspendedDates = HashSet<LocalDate>()
         val markers = mutableMapOf<LocalDate, MutableSet<AgendaItemKind>>()
 
+        for (inst in institutionalEvents) {
+            val instEnd = inst.endDate ?: inst.startDate
+            val rangeStart = if (inst.startDate.isBefore(gridStart)) gridStart else inst.startDate
+            val rangeEnd = if (instEnd.isAfter(gridEnd)) gridEnd else instEnd
+            if (rangeStart.isAfter(rangeEnd)) continue
+            var d = rangeStart
+            while (!d.isAfter(rangeEnd)) {
+                markers.getOrPut(d) { mutableSetOf() }.add(AgendaItemKind.INSTITUTIONAL)
+                if (inst.suspendsClasses) {
+                    suspendedDates.add(d)
+                }
+                d = d.plusDays(1)
+            }
+        }
+
+        val weeks = mutableListOf<List<LocalDate>>()
         var cursor = gridStart
         while (!cursor.isAfter(gridEnd)) {
             val week = ArrayList<LocalDate>(7)
             for (i in 0 until 7) {
                 week.add(cursor)
-                if (cursor.dayOfWeek in classDays) {
+                if (cursor.dayOfWeek in classDays &&
+                    cursor !in suspendedDates &&
+                    isDateWithinTermBounds(cursor, activeTerm, officialTermBounds)
+                ) {
                     markers.getOrPut(cursor) { mutableSetOf() }.add(AgendaItemKind.CLASS)
                 }
                 cursor = cursor.plusDays(1)
@@ -511,6 +810,23 @@ object AgendaResolver {
     fun weekDatesFor(anchor: LocalDate): List<LocalDate> {
         val monday = anchor.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         return (0 until 7).map { monday.plusDays(it.toLong()) }
+    }
+
+    fun isDateWithinTermBounds(
+        date: LocalDate,
+        activeTerm: AcademicTerm?,
+        officialTermBounds: OfficialTermBounds?,
+    ): Boolean {
+        val effectiveStart = activeTerm?.startDate ?: officialTermBounds?.startDate
+        val effectiveEnd = activeTerm?.endDate ?: officialTermBounds?.endDate
+        if (effectiveStart != null && date.isBefore(effectiveStart)) return false
+        if (effectiveEnd != null && date.isAfter(effectiveEnd)) return false
+        return true
+    }
+
+    private fun isInstitutionalOnDate(event: InstitutionalCalendarEvent, date: LocalDate): Boolean {
+        val end = event.endDate ?: event.startDate
+        return !date.isBefore(event.startDate) && !date.isAfter(end)
     }
 
     private fun isEventOnDate(event: AcademicEvent, date: LocalDate): Boolean {

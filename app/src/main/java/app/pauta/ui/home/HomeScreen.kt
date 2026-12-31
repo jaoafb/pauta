@@ -1,6 +1,7 @@
 package app.pauta.ui.home
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -291,15 +292,22 @@ private fun TodayAgendaRow(
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
+    val isInstitutional = item.kind == AgendaItemKind.INSTITUTIONAL
     val containerColor = when (item.kind) {
         AgendaItemKind.CLASS -> colors.categoryClass
         AgendaItemKind.STUDY -> colors.categoryStudy
         AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.categoryAssessment
+        AgendaItemKind.INSTITUTIONAL -> colors.surfaceBackground
         else -> colors.surfaceElevated
     }
     val contentColor = when (item.kind) {
         AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> colors.textOnPastel
         else -> colors.textPrimary
+    }
+    val borderMod = if (isInstitutional) {
+        Modifier.border(1.dp, colors.borderControl, RoundedCornerShape(PautaDimens.Radius20))
+    } else {
+        Modifier
     }
     val kindLabel = when (item.kind) {
         AgendaItemKind.CLASS -> "Aula"
@@ -307,7 +315,7 @@ private fun TodayAgendaRow(
         AgendaItemKind.ASSESSMENT_EXAM -> "Prova"
         AgendaItemKind.ASSESSMENT_WORK -> "Trabalho"
         AgendaItemKind.ACADEMIC_COMMITMENT -> "Compromisso"
-        AgendaItemKind.INSTITUTIONAL -> "Institucional"
+        AgendaItemKind.INSTITUTIONAL -> item.institutionalCategory?.let { "UFRN · ${it.label}" } ?: "UFRN"
     }
 
     Row(
@@ -316,6 +324,7 @@ private fun TodayAgendaRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(PautaDimens.Radius20))
             .background(containerColor)
+            .then(borderMod)
             .clickable(role = Role.Button, onClick = onClick)
             .padding(PautaDimens.Space16),
     ) {

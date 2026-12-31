@@ -5,6 +5,7 @@ import app.pauta.BuildConfig
 import app.pauta.data.backup.BackupWorkPaths
 import app.pauta.data.backup.PautaBackupService
 import app.pauta.data.backup.StartupRecoveryGate
+import app.pauta.data.institutional.InstitutionalCalendarSync
 import app.pauta.data.local.PautaDatabase
 import app.pauta.data.preferences.DataStorePreferencesRepository
 import app.pauta.data.preferences.pautaPreferences
@@ -21,6 +22,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.launch
 import java.io.File
 import java.time.LocalDate
 import java.time.LocalTime
@@ -68,12 +70,26 @@ class AppContainer(context: Context) {
         DataStorePreferencesRepository(appContext.pautaPreferences)
     }
 
+    val institutionalCalendarSync by lazy {
+        InstitutionalCalendarSync(
+            repository = repository,
+            time = time,
+        )
+    }
+
+    init {
+        sharingScope.launch(Dispatchers.IO) {
+            runCatching { institutionalCalendarSync.ensureSynced() }
+        }
+    }
+
     val academicService by lazy {
         AcademicService(
             repository = repository,
             preferencesRepository = preferencesRepository,
             transactions = transactions,
             time = time,
+            officialTermBoundsLookup = { code -> institutionalCalendarSync.officialBounds(code) },
         )
     }
 

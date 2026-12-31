@@ -18,7 +18,13 @@ object AppViewModelProvider {
     val Factory = viewModelFactory {
         initializer {
             val c = pautaApplication().container
-            HomeViewModel(c.repository, c.preferencesRepository, c.currentDate, c.currentTime)
+            HomeViewModel(
+                repository = c.repository,
+                preferencesRepository = c.preferencesRepository,
+                currentDate = c.currentDate,
+                currentTime = c.currentTime,
+                officialTermBoundsLookup = { code -> c.institutionalCalendarSync.officialBounds(code) },
+            )
         }
         initializer {
             val c = pautaApplication().container
@@ -44,6 +50,7 @@ object AppViewModelProvider {
                 preferencesRepository = c.preferencesRepository,
                 service = c.academicService,
                 currentDateFlow = c.currentDate,
+                officialTermBoundsLookup = { code -> c.institutionalCalendarSync.officialBounds(code) },
             )
         }
         initializer {
