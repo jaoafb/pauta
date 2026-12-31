@@ -12,10 +12,12 @@ import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.rules.AgendaResolver
 import app.pauta.domain.service.AcademicService
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import java.time.LocalDate
@@ -124,9 +126,9 @@ class CalendarViewModel(
             weekGroups = weekGroups,
             availableCourses = activeCourses,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(30_000L),
         initialValue = CalendarUiState(),
     )
 
@@ -173,12 +175,12 @@ class CalendarViewModel(
         endTime: LocalTime?,
         location: String?,
         courseId: Long?,
-        onSuccess: () -> Unit,
+        onSuccess: (createdEventId: Long) -> Unit,
         onError: (String) -> Unit,
     ) {
         viewModelScope.launch {
             try {
-                service.createEvent(
+                val createdId = service.createEvent(
                     type = type,
                     title = title,
                     date = date,
@@ -188,7 +190,7 @@ class CalendarViewModel(
                     location = location,
                     courseId = courseId,
                 )
-                onSuccess()
+                onSuccess(createdId)
             } catch (e: DomainException) {
                 onError(e.message ?: "Verifique os dados informados.")
             }

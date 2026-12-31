@@ -1,11 +1,13 @@
 package app.pauta.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material3.Text
@@ -14,6 +16,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
 import app.pauta.R
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
@@ -21,6 +25,7 @@ import app.pauta.ui.theme.PautaTheme
 
 /**
  * Cabeçalho raiz das 4 abas principais (`pauta.` + contexto/preferências 48 dp).
+ * O recorte da barra de status é aplicado no contêiner pai para impedir invasão durante o scroll.
  */
 @Composable
 fun PautaRootHeader(
@@ -35,7 +40,7 @@ fun PautaRootHeader(
     Column(
         modifier = modifier
             .fillMaxWidth()
-            .statusBarsPadding()
+            .background(colors.surfaceBackground)
             .padding(
                 start = PautaDimens.ScreenHorizontalPadding,
                 end = PautaDimens.ScreenHorizontalPadding,
@@ -68,12 +73,14 @@ fun PautaRootHeader(
         Spacer(modifier = Modifier.height(PautaDimens.Space16))
         Row(
             verticalAlignment = Alignment.Bottom,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space12),
             modifier = Modifier.fillMaxWidth(),
         ) {
             Text(
                 text = title,
                 style = PautaTextStyles.TitlePage48.copy(color = colors.textPrimary),
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .weight(1f)
                     .semantics { heading() },
@@ -82,6 +89,8 @@ fun PautaRootHeader(
                 Text(
                     text = subtitle,
                     style = PautaTextStyles.Label16.copy(color = colors.textSecondary),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.padding(bottom = PautaDimens.Space8),
                 )
             }
@@ -90,7 +99,8 @@ fun PautaRootHeader(
 }
 
 /**
- * Cabeçalho de tela secundária/detalhe com botão voltar 48 dp preservado no topo.
+ * Cabeçalho opaco de tela secundária/detalhe com botão voltar 48 dp preservado no topo.
+ * Impede que o conteúdo rolável ou o título invadam o botão Voltar, semestre ou ação `trailing`.
  */
 @Composable
 fun PautaDetailHeader(
@@ -105,11 +115,13 @@ fun PautaDetailHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
+            .background(colors.surfaceBackground)
             .statusBarsPadding()
+            .heightIn(min = 56.dp)
             .padding(
                 start = PautaDimens.Space12,
-                end = PautaDimens.ScreenHorizontalPadding,
-                top = PautaDimens.Space8,
+                end = PautaDimens.Space16,
+                top = PautaDimens.Space4,
                 bottom = PautaDimens.Space4,
             ),
     ) {
@@ -121,7 +133,11 @@ fun PautaDetailHeader(
             Text(
                 text = contextLabel,
                 style = PautaTextStyles.Label14.copy(color = colors.textSecondary),
-                modifier = Modifier.padding(start = PautaDimens.Space4),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(start = PautaDimens.Space4, end = PautaDimens.Space8),
             )
         }
         if (trailing != null) {

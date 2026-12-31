@@ -165,30 +165,81 @@ class AcademicService(
         repository.deleteCourse(courseId)
     }
 
+    suspend fun addClassSchedules(
+        courseId: Long,
+        daysOfWeek: Set<DayOfWeek>,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+    ): List<Long> {
+        if (daysOfWeek.isEmpty()) {
+            failValidation("Selecione pelo menos um dia da semana.")
+        }
+        val weekdays = setOf(
+            DayOfWeek.MONDAY,
+            DayOfWeek.TUESDAY,
+            DayOfWeek.WEDNESDAY,
+            DayOfWeek.THURSDAY,
+            DayOfWeek.FRIDAY,
+        )
+        if (daysOfWeek.any { it !in weekdays }) {
+            failValidation("Aulas regulares devem ser cadastradas entre segunda e sexta-feira.")
+        }
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val orderedDays = daysOfWeek.sortedBy { it.value }
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+
+        return transactions.runInTransaction {
+            repository.getCourse(courseId) ?: failNotFound("Disciplina não encontrada.")
+            val existing = repository.getSchedulesForCourse(courseId)
+            for (day in orderedDays) {
+                val conflict = existing.firstOrNull { current ->
+                    current.dayOfWeek == day &&
+                        startTime < current.endTime &&
+                        endTime > current.startTime
+                }
+                if (conflict != null) {
+                    val label = when (day) {
+                        DayOfWeek.MONDAY -> "segunda"
+                        DayOfWeek.TUESDAY -> "terça"
+                        DayOfWeek.WEDNESDAY -> "quarta"
+                        DayOfWeek.THURSDAY -> "quinta"
+                        DayOfWeek.FRIDAY -> "sexta"
+                        else -> day.name
+                    }
+                    failDuplicate("Já existe aula cadastrada em $label nesse horário.")
+                }
+            }
+            orderedDays.map { day ->
+                repository.insertSchedule(
+                    ClassSchedule(
+                        courseId = courseId,
+                        dayOfWeek = day,
+                        startTime = startTime,
+                        endTime = endTime,
+                        location = cleanLocation,
+                        origin = DataOrigin.MANUAL,
+                    ),
+                )
+            }
+        }
+    }
+
     suspend fun addClassSchedule(
         courseId: Long,
         dayOfWeek: DayOfWeek,
         startTime: LocalTime,
         endTime: LocalTime,
         location: String?,
-    ): Long {
-        if (!endTime.isAfter(startTime)) {
-            failValidation("O horário de término deve ser depois do início.")
-        }
-        return transactions.runInTransaction {
-            repository.getCourse(courseId) ?: failNotFound("Disciplina não encontrada.")
-            repository.insertSchedule(
-                ClassSchedule(
-                    courseId = courseId,
-                    dayOfWeek = dayOfWeek,
-                    startTime = startTime,
-                    endTime = endTime,
-                    location = location?.trim()?.takeIf { it.isNotEmpty() },
-                    origin = DataOrigin.MANUAL,
-                ),
-            )
-        }
-    }
+    ): Long = addClassSchedules(
+        courseId = courseId,
+        daysOfWeek = setOf(dayOfWeek),
+        startTime = startTime,
+        endTime = endTime,
+        location = location,
+    ).first()
 
     suspend fun deleteClassSchedule(scheduleId: Long) {
         repository.deleteSchedule(scheduleId)

@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
@@ -35,6 +37,7 @@ import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
 import app.pauta.ui.components.PautaSecondaryButton
+import app.pauta.ui.motion.capturePautaOrigin
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
@@ -59,7 +62,9 @@ fun CoursesRoute(
         contentPadding = PaddingValues(bottom = bottomPadding + PautaDimens.Space24),
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground),
+            .background(colors.surfaceBackground)
+            .statusBarsPadding()
+            .clipToBounds(),
     ) {
         item {
             PautaRootHeader(
@@ -110,7 +115,8 @@ fun CoursesRoute(
                     onClick = { onOpenCourse(item.course.id) },
                     modifier = Modifier
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .padding(bottom = PautaDimens.Space16),
+                        .padding(bottom = PautaDimens.Space16)
+                        .capturePautaOrigin("course_${item.course.id}"),
                 )
             }
             item {

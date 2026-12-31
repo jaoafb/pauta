@@ -11,9 +11,11 @@ import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.rules.AcademicCalculator
 import app.pauta.domain.rules.TermCodeValidator
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 
@@ -88,9 +90,9 @@ class CoursesViewModel(
             activeTermCode = termCode,
             courses = cards,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(30_000L),
         initialValue = CoursesUiState(),
     )
 }

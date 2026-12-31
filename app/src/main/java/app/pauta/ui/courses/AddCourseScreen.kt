@@ -15,6 +15,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -48,6 +49,7 @@ fun AddCourseRoute(
         Column(
             modifier = Modifier
                 .weight(1f)
+                .clipToBounds()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = PautaDimens.ScreenHorizontalPadding),
         ) {

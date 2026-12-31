@@ -2,7 +2,9 @@ package app.pauta.ui.components
 
 import androidx.annotation.DrawableRes
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.LocalIndication
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -18,6 +20,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -27,6 +30,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import app.pauta.R
+import app.pauta.ui.motion.pautaPressScale
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
@@ -41,9 +45,11 @@ fun PautaPrimaryButton(
     containerColor: Color = PautaTheme.colors.actionPrimary,
     contentColor: Color = PautaTheme.colors.actionOnPrimary,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Button(
         onClick = onClick,
         enabled = enabled && !isLoading,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(PautaDimens.Radius20),
         colors = ButtonDefaults.buttonColors(
             containerColor = containerColor,
@@ -53,7 +59,9 @@ fun PautaPrimaryButton(
         ),
         elevation = ButtonDefaults.buttonElevation(0.dp, 0.dp, 0.dp, 0.dp, 0.dp),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        modifier = modifier.heightIn(min = PautaDimens.ButtonHeight),
+        modifier = modifier
+            .pautaPressScale(interactionSource)
+            .heightIn(min = PautaDimens.ButtonHeight),
     ) {
         if (isLoading) {
             CircularProgressIndicator(
@@ -80,14 +88,18 @@ fun PautaSecondaryButton(
     contentColor: Color = PautaTheme.colors.textPrimary,
     borderColor: Color = PautaTheme.colors.borderControl,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     OutlinedButton(
         onClick = onClick,
         enabled = enabled,
+        interactionSource = interactionSource,
         shape = RoundedCornerShape(PautaDimens.Radius20),
         border = BorderStroke(1.2.dp, if (enabled) borderColor else borderColor.copy(alpha = 0.4f)),
         colors = ButtonDefaults.outlinedButtonColors(contentColor = contentColor),
         contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-        modifier = modifier.heightIn(min = PautaDimens.ButtonHeight),
+        modifier = modifier
+            .pautaPressScale(interactionSource)
+            .heightIn(min = PautaDimens.ButtonHeight),
     ) {
         Text(
             text = text,
@@ -106,13 +118,21 @@ fun PautaTextButton(
     color: Color = PautaTheme.colors.actionAccent,
     fullWidth: Boolean = false,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .then(if (fullWidth) Modifier.fillMaxWidth() else Modifier)
+            .pautaPressScale(interactionSource)
             .heightIn(min = PautaDimens.TouchTarget)
             .clip(RoundedCornerShape(PautaDimens.Radius16))
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick)
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            )
             .padding(horizontal = 12.dp, vertical = 8.dp),
     ) {
         Text(
@@ -132,12 +152,20 @@ fun PautaIconButton(
     enabled: Boolean = true,
     tint: Color = PautaTheme.colors.textPrimary,
 ) {
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(PautaDimens.TouchTarget)
+            .pautaPressScale(interactionSource)
             .clip(CircleShape)
-            .clickable(enabled = enabled, role = Role.Button, onClick = onClick),
+            .clickable(
+                interactionSource = interactionSource,
+                indication = LocalIndication.current,
+                enabled = enabled,
+                role = Role.Button,
+                onClick = onClick,
+            ),
     ) {
         Icon(
             painter = painterResource(iconRes),

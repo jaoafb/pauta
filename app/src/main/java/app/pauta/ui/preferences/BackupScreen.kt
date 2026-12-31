@@ -17,7 +17,6 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -28,6 +27,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
@@ -37,6 +37,8 @@ import app.pauta.ui.components.PautaDetailHeader
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaSecondaryButton
 import app.pauta.ui.components.PautaTextButton
+import app.pauta.ui.motion.PautaReadingTrack
+import app.pauta.ui.motion.PautaSuccessCheck
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
@@ -76,6 +78,7 @@ fun BackupRoute(
             verticalArrangement = Arrangement.spacedBy(PautaDimens.Space24),
             modifier = Modifier
                 .weight(1f)
+                .clipToBounds()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
                 .padding(bottom = PautaDimens.Space32),
@@ -99,7 +102,8 @@ fun BackupRoute(
                             .background(colors.surfaceElevated)
                             .padding(PautaDimens.Space32),
                     ) {
-                        CircularProgressIndicator(color = colors.actionAccent)
+                        // Cena 18A · Percurso (1100 ms cíclico, trecho 34%, sem simular porcentagem)
+                        PautaReadingTrack(active = true)
                         Spacer(modifier = Modifier.height(PautaDimens.Space16))
                         Text(
                             text = "Processando backup local…",
@@ -176,6 +180,7 @@ fun BackupRoute(
                 is BackupOperationState.ExportSuccess -> {
                     StatusCard(
                         iconRes = R.drawable.ic_check_circle,
+                        animateSuccess = true,
                         title = "Backup salvo",
                         message = backup.message,
                         tint = colors.actionAccent,
@@ -187,6 +192,7 @@ fun BackupRoute(
                 is BackupOperationState.RestoreSuccess -> {
                     StatusCard(
                         iconRes = R.drawable.ic_check_circle,
+                        animateSuccess = true,
                         title = "Dados restaurados",
                         message = backup.message,
                         tint = colors.actionAccent,
@@ -298,6 +304,7 @@ private fun StatusCard(
     tint: androidx.compose.ui.graphics.Color,
     actionLabel: String,
     onAction: () -> Unit,
+    animateSuccess: Boolean = false,
 ) {
     val colors = PautaTheme.colors
     Column(
@@ -307,12 +314,17 @@ private fun StatusCard(
             .background(colors.surfaceElevated)
             .padding(PautaDimens.Space24),
     ) {
-        Icon(
-            painter = painterResource(iconRes),
-            contentDescription = null,
-            tint = tint,
-            modifier = Modifier.size(32.dp),
-        )
+        if (animateSuccess) {
+            // Cena 19A · Traço (260 ms revelação esquerda → direita + háptico Confirm único)
+            PautaSuccessCheck(tint = tint, size = 32.dp, playKey = title)
+        } else {
+            Icon(
+                painter = painterResource(iconRes),
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(32.dp),
+            )
+        }
         Spacer(modifier = Modifier.height(PautaDimens.Space12))
         Text(
             text = title,

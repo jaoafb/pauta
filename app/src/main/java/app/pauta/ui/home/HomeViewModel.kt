@@ -7,9 +7,11 @@ import app.pauta.domain.model.TermStatus
 import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.rules.AgendaResolver
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.stateIn
 import java.time.LocalDate
 import java.time.LocalTime
@@ -71,9 +73,9 @@ class HomeViewModel(
             agenda = agenda,
             hasBackupConfigured = data.prefs.lastBackupAt != null,
         )
-    }.stateIn(
+    }.flowOn(Dispatchers.Default).stateIn(
         scope = viewModelScope,
-        started = SharingStarted.WhileSubscribed(5_000L),
+        started = SharingStarted.WhileSubscribed(30_000L),
         initialValue = HomeUiState(),
     )
 }

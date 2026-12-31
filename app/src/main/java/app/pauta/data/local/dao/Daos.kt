@@ -115,6 +115,9 @@ interface ClassScheduleDao {
     @Query("SELECT * FROM class_schedules ORDER BY day_of_week ASC, start_time ASC")
     fun observeAll(): Flow<List<ClassScheduleEntity>>
 
+    @Query("SELECT * FROM class_schedules WHERE course_id = :courseId ORDER BY day_of_week ASC, start_time ASC")
+    suspend fun getForCourse(courseId: Long): List<ClassScheduleEntity>
+
     @Query("SELECT * FROM class_schedules ORDER BY id ASC")
     suspend fun getAll(): List<ClassScheduleEntity>
 

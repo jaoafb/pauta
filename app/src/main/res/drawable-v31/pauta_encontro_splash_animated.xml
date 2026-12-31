@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<animated-vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:drawable="@drawable/pauta_encontro_splash_static">
+    <target
+        android:name="encontro_top"
+        android:animation="@animator/pauta_encontro_top" />
+    <target
+        android:name="encontro_bottom"
+        android:animation="@animator/pauta_encontro_bottom" />
+</animated-vector>

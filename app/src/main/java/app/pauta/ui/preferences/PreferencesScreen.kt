@@ -25,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
@@ -63,6 +64,7 @@ fun PreferencesRoute(
             verticalArrangement = Arrangement.spacedBy(PautaDimens.Space24),
             modifier = Modifier
                 .weight(1f)
+                .clipToBounds()
                 .verticalScroll(rememberScrollState())
                 .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
                 .padding(bottom = PautaDimens.Space32),

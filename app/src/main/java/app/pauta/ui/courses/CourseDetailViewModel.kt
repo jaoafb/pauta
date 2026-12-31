@@ -193,14 +193,14 @@ class CourseDetailViewModel(
         date: LocalDate,
         startTime: LocalTime?,
         description: String?,
-        onSuccess: () -> Unit,
+        onSuccess: (createdEventId: Long) -> Unit,
         onError: (String) -> Unit,
     ) {
         if (_isSaving.value) return
         _isSaving.value = true
         viewModelScope.launch {
             try {
-                service.createEvent(
+                val createdId = service.createEvent(
                     type = type,
                     title = title,
                     date = date,
@@ -210,7 +210,7 @@ class CourseDetailViewModel(
                     description = description,
                     courseId = courseId,
                 )
-                onSuccess()
+                onSuccess(createdId)
                 _feedback.emit(CourseDetailFeedback.Message("Avaliação adicionada"))
             } catch (e: DomainException) {
                 onError(e.message ?: "Verifique os dados informados.")
@@ -227,8 +227,8 @@ class CourseDetailViewModel(
         }
     }
 
-    fun addSchedule(
-        dayOfWeek: DayOfWeek,
+    fun addSchedules(
+        daysOfWeek: Set<DayOfWeek>,
         startTime: LocalTime,
         endTime: LocalTime,
         location: String?,
@@ -239,15 +239,16 @@ class CourseDetailViewModel(
         _isSaving.value = true
         viewModelScope.launch {
             try {
-                service.addClassSchedule(
+                val created = service.addClassSchedules(
                     courseId = courseId,
-                    dayOfWeek = dayOfWeek,
+                    daysOfWeek = daysOfWeek,
                     startTime = startTime,
                     endTime = endTime,
                     location = location,
                 )
                 onSuccess()
-                _feedback.emit(CourseDetailFeedback.Message("Horário adicionado"))
+                val msg = if (created.size == 1) "Horário adicionado" else "${created.size} horários adicionados"
+                _feedback.emit(CourseDetailFeedback.Message(msg))
             } catch (e: DomainException) {
                 onError(e.message ?: "Verifique o horário informado.")
             } finally {
@@ -255,6 +256,22 @@ class CourseDetailViewModel(
             }
         }
     }
+
+    fun addSchedule(
+        dayOfWeek: DayOfWeek,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        onSuccess: () -> Unit,
+        onError: (String) -> Unit,
+    ) = addSchedules(
+        daysOfWeek = setOf(dayOfWeek),
+        startTime = startTime,
+        endTime = endTime,
+        location = location,
+        onSuccess = onSuccess,
+        onError = onError,
+    )
 
     fun deleteSchedule(scheduleId: Long) {
         viewModelScope.launch {

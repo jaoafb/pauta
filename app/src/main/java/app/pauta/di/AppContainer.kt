@@ -15,6 +15,9 @@ import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.service.AcademicService
 import app.pauta.domain.time.SystemTimeProvider
 import app.pauta.domain.time.TimeProvider
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -37,6 +40,11 @@ class AppContainer(context: Context) {
     private val _currentTime = MutableStateFlow(time.currentTime())
     val currentTime: StateFlow<LocalTime> = _currentTime.asStateFlow()
 
+    /** Escopo compartilhado fora da main thread para manter fluxos Room vivos entre trocas de aba. */
+    private val sharingScope: CoroutineScope by lazy {
+        CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    }
+
     fun refreshClock() {
         _currentDate.value = time.today()
         _currentTime.value = time.currentTime()
@@ -49,7 +57,11 @@ class AppContainer(context: Context) {
     private val transactions by lazy { RoomTransactionRunner(database) }
 
     val repository: PautaRepository by lazy {
-        RoomPautaRepository(db = database, recoveryGate = recoveryGate)
+        RoomPautaRepository(
+            db = database,
+            recoveryGate = recoveryGate,
+            sharingScope = sharingScope,
+        )
     }
 
     val preferencesRepository: PreferencesRepository by lazy {

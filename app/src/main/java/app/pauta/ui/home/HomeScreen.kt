@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -24,6 +25,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.heading
@@ -38,6 +40,7 @@ import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
 import app.pauta.ui.components.PautaSecondaryButton
+import app.pauta.ui.motion.capturePautaOrigin
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
@@ -60,7 +63,9 @@ fun HomeRoute(
         contentPadding = PaddingValues(bottom = bottomPadding + PautaDimens.Space24),
         modifier = Modifier
             .fillMaxSize()
-            .background(colors.surfaceBackground),
+            .background(colors.surfaceBackground)
+            .statusBarsPadding()
+            .clipToBounds(),
     ) {
         item {
             PautaRootHeader(
@@ -93,7 +98,9 @@ fun HomeRoute(
                     NextClassCard(
                         item = next,
                         onClick = { next.courseId?.let(onOpenCourse) },
-                        modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                        modifier = Modifier
+                            .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                            .let { m -> if (next.courseId != null) m.capturePautaOrigin("course_${next.courseId}") else m },
                     )
                     Spacer(modifier = Modifier.height(PautaDimens.Space24))
                 }
@@ -118,7 +125,8 @@ fun HomeRoute(
                         },
                         modifier = Modifier
                             .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                            .padding(bottom = PautaDimens.Space12),
+                            .padding(bottom = PautaDimens.Space12)
+                            .let { m -> if (item.courseId != null) m.capturePautaOrigin("course_${item.courseId}") else m },
                     )
                 }
             }

@@ -452,7 +452,10 @@ object AgendaResolver {
         )
     }
 
-    /** Grade mensal Segunda a Domingo (`DayOfWeek.MONDAY`). */
+    /**
+     * Grade mensal Segunda a Domingo (`DayOfWeek.MONDAY`).
+     * Pré-indexa horários por `DayOfWeek` e eventos no intervalo para evitar O(dias × (horários + eventos)).
+     */
     fun buildMonthGrid(
         month: YearMonth,
         activeTermCourses: List<CourseOffering>,
@@ -464,20 +467,42 @@ object AgendaResolver {
         val gridStart = firstOfMonth.with(TemporalAdjusters.previousOrSame(DayOfWeek.MONDAY))
         val gridEnd = lastOfMonth.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
+        val activeCourseIds = activeTermCourses.mapTo(HashSet(activeTermCourses.size)) { it.id }
+        val classDays = HashSet<DayOfWeek>(7)
+        for (schedule in schedules) {
+            if (schedule.courseId in activeCourseIds) {
+                classDays.add(schedule.dayOfWeek)
+            }
+        }
+
         val weeks = mutableListOf<List<LocalDate>>()
         val markers = mutableMapOf<LocalDate, MutableSet<AgendaItemKind>>()
+
         var cursor = gridStart
         while (!cursor.isAfter(gridEnd)) {
-            val week = mutableListOf<LocalDate>()
+            val week = ArrayList<LocalDate>(7)
             for (i in 0 until 7) {
                 week.add(cursor)
-                val items = buildDayItems(cursor, activeTermCourses, schedules, events)
-                if (items.isNotEmpty()) {
-                    markers[cursor] = items.mapTo(mutableSetOf()) { it.kind }
+                if (cursor.dayOfWeek in classDays) {
+                    markers.getOrPut(cursor) { mutableSetOf() }.add(AgendaItemKind.CLASS)
                 }
                 cursor = cursor.plusDays(1)
             }
             weeks.add(week)
+        }
+
+        for (event in events) {
+            if (event.status == EventStatus.CANCELED) continue
+            val eventEnd = event.endDate ?: event.date
+            val rangeStart = if (event.date.isBefore(gridStart)) gridStart else event.date
+            val rangeEnd = if (eventEnd.isAfter(gridEnd)) gridEnd else eventEnd
+            if (rangeStart.isAfter(rangeEnd)) continue
+            val kind = event.type.toAgendaKind()
+            var d = rangeStart
+            while (!d.isAfter(rangeEnd)) {
+                markers.getOrPut(d) { mutableSetOf() }.add(kind)
+                d = d.plusDays(1)
+            }
         }
         return CalendarMonthGrid(month = month, weeks = weeks, markersByDate = markers)
     }

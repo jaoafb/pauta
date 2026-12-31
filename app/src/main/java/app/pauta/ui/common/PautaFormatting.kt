@@ -24,11 +24,9 @@ object PautaFormatters {
     private val twoDecimals = DecimalFormat("0.00", DecimalSymbolsPtBr)
     private val timeFormatter = DateTimeFormatter.ofPattern("HH:mm", PtBrLocale)
     private val fullDateFormatter = DateTimeFormatter.ofPattern("EEEE, d 'de' MMMM", PtBrLocale)
-    private val shortDateFormatter = DateTimeFormatter.ofPattern("d MMM. yyyy", PtBrLocale)
-    private val dayMonthFormatter = DateTimeFormatter.ofPattern("dd 'de' MMM.", PtBrLocale)
     private val monthYearFormatter = DateTimeFormatter.ofPattern("MMMM yyyy", PtBrLocale)
-    private val shortWeekdayDateFormatter = DateTimeFormatter.ofPattern("EEEE, d MMM.", PtBrLocale)
-    private val backupTimestampFormatter = DateTimeFormatter.ofPattern("dd MMM. yyyy · HH:mm", PtBrLocale)
+    private val weekdayFormatter = DateTimeFormatter.ofPattern("EEEE", PtBrLocale)
+    private val monthFullFormatter = DateTimeFormatter.ofPattern("MMMM", PtBrLocale)
 
     fun formatGrade(value: BigDecimal?): String =
         if (value == null) "—" else oneDecimal.format(value.setScale(1, RoundingMode.HALF_UP))
@@ -41,27 +39,42 @@ object PautaFormatters {
     fun formatTodayHeader(date: LocalDate): String =
         date.format(fullDateFormatter).replaceFirstChar { it.titlecase(PtBrLocale) }
 
-    fun formatShortDate(date: LocalDate): String = date.format(shortDateFormatter)
+    /** Ex.: `"6 jan. 2027"` — tabela própria evita `".."` do ICU pt-BR em `"MMM."`. */
+    fun formatShortDate(date: LocalDate): String =
+        "${date.dayOfMonth} ${formatShortMonthLower(date.monthValue)} ${date.year}"
 
-    fun formatDayMonth(date: LocalDate): String = date.format(dayMonthFormatter)
+    /** Ex.: `"06 de jan."` */
+    fun formatDayMonth(date: LocalDate): String =
+        "${date.dayOfMonth.toString().padStart(2, '0')} de ${formatShortMonthLower(date.monthValue)}"
 
     fun formatMonthYear(month: YearMonth): String =
         month.atDay(1).format(monthYearFormatter).replaceFirstChar { it.titlecase(PtBrLocale) }
 
-    fun formatWeekdayDate(date: LocalDate): String =
-        date.format(shortWeekdayDateFormatter).replaceFirstChar { it.titlecase(PtBrLocale) }
-
-    fun formatWeekRange(start: LocalDate, end: LocalDate): String {
-        val monthFmt = DateTimeFormatter.ofPattern("MMMM", PtBrLocale)
-        return if (start.month == end.month) {
-            "${start.dayOfMonth}–${end.dayOfMonth} de ${start.format(monthFmt)}"
-        } else {
-            "${start.dayOfMonth} ${start.format(monthFmt)} – ${end.dayOfMonth} ${end.format(monthFmt)}"
-        }
+    /** Ex.: `"Terça-feira, 6 jan."` — sem ponto duplicado na abreviação do mês. */
+    fun formatWeekdayDate(date: LocalDate): String {
+        val weekday = date.format(weekdayFormatter).replaceFirstChar { it.titlecase(PtBrLocale) }
+        return "$weekday, ${date.dayOfMonth} ${formatShortMonthLower(date.monthValue)}"
     }
 
-    fun formatBackupTimestamp(instant: Instant): String =
-        instant.atZone(ZoneId.systemDefault()).format(backupTimestampFormatter)
+    fun formatWeekRange(start: LocalDate, end: LocalDate): String =
+        if (start.month == end.month) {
+            "${start.dayOfMonth}–${end.dayOfMonth} de ${start.format(monthFullFormatter)}"
+        } else {
+            "${start.dayOfMonth} ${start.format(monthFullFormatter)} – ${end.dayOfMonth} ${end.format(monthFullFormatter)}"
+        }
+
+    /** Ex.: `"30 dez. 2026 · 23:18"` */
+    fun formatBackupTimestamp(instant: Instant, zoneId: ZoneId = ZoneId.systemDefault()): String {
+        val zdt = instant.atZone(zoneId)
+        val day = zdt.dayOfMonth.toString().padStart(2, '0')
+        return "$day ${formatShortMonthLower(zdt.monthValue)} ${zdt.year} · ${zdt.toLocalTime().format(timeFormatter)}"
+    }
+
+    fun formatShortMonthLower(monthValue: Int): String = when (monthValue) {
+        1 -> "jan."; 2 -> "fev."; 3 -> "mar."; 4 -> "abr."
+        5 -> "mai."; 6 -> "jun."; 7 -> "jul."; 8 -> "ago."
+        9 -> "set."; 10 -> "out."; 11 -> "nov."; else -> "dez."
+    }
 
     fun formatShortDayOfWeek(day: DayOfWeek): String = when (day) {
         DayOfWeek.MONDAY -> "Seg"

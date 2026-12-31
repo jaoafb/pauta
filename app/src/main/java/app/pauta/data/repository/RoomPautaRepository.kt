@@ -15,11 +15,14 @@ import app.pauta.domain.model.IndicatorSnapshot
 import app.pauta.domain.model.PautaCounts
 import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.TransactionRunner
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.emitAll
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.shareIn
 
 class RoomTransactionRunner(private val db: PautaDatabase) : TransactionRunner {
     override suspend fun <T> runInTransaction(block: suspend () -> T): T =
@@ -32,6 +35,7 @@ class RoomTransactionRunner(private val db: PautaDatabase) : TransactionRunner {
 class RoomPautaRepository(
     private val db: PautaDatabase,
     private val recoveryGate: StartupRecoveryGate? = null,
+    private val sharingScope: CoroutineScope? = null,
 ) : PautaRepository {
     private val termDao = db.termDao()
     private val courseDao = db.courseDao()
@@ -41,13 +45,31 @@ class RoomPautaRepository(
     private val eventDao = db.eventDao()
     private val indicatorDao = db.indicatorDao()
 
-    override fun observeTerms(): Flow<List<AcademicTerm>> = gatedFlow {
-        termDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    private val sharedTermsFlow: Flow<List<AcademicTerm>> = share(
+        gatedFlow { termDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedCoursesFlow: Flow<List<CourseOffering>> = share(
+        gatedFlow { courseDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedAllUnitsFlow: Flow<List<GradeUnit>> = share(
+        gatedFlow { unitDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedAllSchedulesFlow: Flow<List<ClassSchedule>> = share(
+        gatedFlow { scheduleDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedAllAbsencesFlow: Flow<List<AbsenceRecord>> = share(
+        gatedFlow { absenceDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedAllEventsFlow: Flow<List<AcademicEvent>> = share(
+        gatedFlow { eventDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedIndicatorsFlow: Flow<List<IndicatorSnapshot>> = share(
+        gatedFlow { indicatorDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
 
-    override fun observeCourses(): Flow<List<CourseOffering>> = gatedFlow {
-        courseDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeTerms(): Flow<List<AcademicTerm>> = sharedTermsFlow
+
+    override fun observeCourses(): Flow<List<CourseOffering>> = sharedCoursesFlow
 
     override fun observeCourse(courseId: Long): Flow<CourseOffering?> = gatedFlow {
         courseDao.observeById(courseId).map { it?.toDomain() }.distinctUntilChanged()
@@ -57,37 +79,27 @@ class RoomPautaRepository(
         unitDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
     }
 
-    override fun observeAllGradeUnits(): Flow<List<GradeUnit>> = gatedFlow {
-        unitDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeAllGradeUnits(): Flow<List<GradeUnit>> = sharedAllUnitsFlow
 
     override fun observeSchedules(courseId: Long): Flow<List<ClassSchedule>> = gatedFlow {
         scheduleDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
     }
 
-    override fun observeAllSchedules(): Flow<List<ClassSchedule>> = gatedFlow {
-        scheduleDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeAllSchedules(): Flow<List<ClassSchedule>> = sharedAllSchedulesFlow
 
     override fun observeAbsences(courseId: Long): Flow<List<AbsenceRecord>> = gatedFlow {
         absenceDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
     }
 
-    override fun observeAllAbsences(): Flow<List<AbsenceRecord>> = gatedFlow {
-        absenceDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeAllAbsences(): Flow<List<AbsenceRecord>> = sharedAllAbsencesFlow
 
     override fun observeEventsForCourse(courseId: Long): Flow<List<AcademicEvent>> = gatedFlow {
         eventDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
     }
 
-    override fun observeAllEvents(): Flow<List<AcademicEvent>> = gatedFlow {
-        eventDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeAllEvents(): Flow<List<AcademicEvent>> = sharedAllEventsFlow
 
-    override fun observeIndicatorSnapshots(): Flow<List<IndicatorSnapshot>> = gatedFlow {
-        indicatorDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
-    }
+    override fun observeIndicatorSnapshots(): Flow<List<IndicatorSnapshot>> = sharedIndicatorsFlow
 
     override suspend fun getCounts(): PautaCounts {
         recoveryGate?.awaitReady()
@@ -135,6 +147,11 @@ class RoomPautaRepository(
     override suspend fun getCoursesInTerm(termId: Long): List<CourseOffering> {
         recoveryGate?.awaitReady()
         return courseDao.getByTerm(termId).map { it.toDomain() }
+    }
+
+    override suspend fun getSchedulesForCourse(courseId: Long): List<ClassSchedule> {
+        recoveryGate?.awaitReady()
+        return scheduleDao.getForCourse(courseId).map { it.toDomain() }
     }
 
     override suspend fun insertTerm(term: AcademicTerm): Long = termDao.insert(term.toEntity())
@@ -214,6 +231,14 @@ class RoomPautaRepository(
             if (indicators.isNotEmpty()) indicatorDao.insertAll(indicators.map { it.toEntity() })
         }
     }
+
+    private fun <T> share(source: Flow<T>): Flow<T> = sharingScope?.let { scope ->
+        source.shareIn(
+            scope = scope,
+            started = SharingStarted.WhileSubscribed(stopTimeoutMillis = 30_000L, replayExpirationMillis = 30_000L),
+            replay = 1,
+        )
+    } ?: source
 
     private fun <T> gatedFlow(source: () -> Flow<T>): Flow<T> {
         val gate = recoveryGate ?: return source()

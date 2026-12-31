@@ -39,6 +39,7 @@ interface PautaRepository {
     suspend fun getAbsence(id: Long): AbsenceRecord?
     suspend fun getEvent(id: Long): AcademicEvent?
     suspend fun getCoursesInTerm(termId: Long): List<CourseOffering>
+    suspend fun getSchedulesForCourse(courseId: Long): List<ClassSchedule>
 
     suspend fun insertTerm(term: AcademicTerm): Long
     suspend fun updateTerm(term: AcademicTerm)
