@@ -2,6 +2,7 @@ package app.pauta.ui.home
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.HomeAgenda
 import app.pauta.domain.model.InstitutionalCalendarEvent
 import app.pauta.domain.model.InstitutionalCalendarMeta
@@ -46,6 +47,7 @@ class HomeViewModel(
     private data class InstitutionalData(
         val meta: InstitutionalCalendarMeta?,
         val events: List<InstitutionalCalendarEvent>,
+        val overrides: List<ClassSessionOverride>,
     )
 
     private val sources = combine(
@@ -61,8 +63,9 @@ class HomeViewModel(
     private val institutional = combine(
         repository.observeInstitutionalMeta(),
         repository.observeInstitutionalEvents(),
-    ) { meta, events ->
-        InstitutionalData(meta, events)
+        repository.observeAllClassOverrides(),
+    ) { meta, events, overrides ->
+        InstitutionalData(meta, events, overrides)
     }
 
     val uiState: StateFlow<HomeUiState> = combine(
@@ -93,6 +96,7 @@ class HomeViewModel(
             activeTerm = activeTerm,
             officialTermBounds = officialBounds,
             institutionalEvents = campusEvents,
+            classOverrides = inst.overrides,
         )
         HomeUiState(
             isLoading = false,

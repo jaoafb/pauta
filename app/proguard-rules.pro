@@ -1,4 +1,4 @@
-# Regras ProGuard/R8 do pauta. 2.0 (offline-first).
+# Regras ProGuard/R8 do pauta 2.0 (offline-first).
 
 # kotlinx.serialization (backup local JSON e restore journal)
 -keepattributes *Annotation*, InnerClasses
@@ -21,3 +21,9 @@
 # Room
 -keep class * extends androidx.room.RoomDatabase
 -dontwarn androidx.room.paging.**
+
+# PDFBox Android (extração local offline de texto em PDF pesquisável)
+-dontwarn com.tom_roush.pdfbox.**
+-dontwarn org.bouncycastle.**
+-keep class com.tom_roush.pdfbox.pdmodel.font.** { *; }
+-keep class com.tom_roush.pdfbox.pdmodel.encryption.** { *; }

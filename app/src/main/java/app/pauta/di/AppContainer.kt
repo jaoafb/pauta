@@ -5,6 +5,8 @@ import app.pauta.BuildConfig
 import app.pauta.data.backup.BackupWorkPaths
 import app.pauta.data.backup.PautaBackupService
 import app.pauta.data.backup.StartupRecoveryGate
+import app.pauta.data.importer.LocalPdfTextExtractor
+import app.pauta.data.importer.PdfBoxAndroidTextExtractor
 import app.pauta.data.institutional.InstitutionalCalendarSync
 import app.pauta.data.local.PautaDatabase
 import app.pauta.data.preferences.DataStorePreferencesRepository
@@ -13,6 +15,7 @@ import app.pauta.data.repository.RoomPautaRepository
 import app.pauta.data.repository.RoomTransactionRunner
 import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
+import app.pauta.domain.service.AcademicImportService
 import app.pauta.domain.service.AcademicService
 import app.pauta.domain.time.SystemTimeProvider
 import app.pauta.domain.time.TimeProvider
@@ -90,6 +93,19 @@ class AppContainer(context: Context) {
             transactions = transactions,
             time = time,
             officialTermBoundsLookup = { code -> institutionalCalendarSync.officialBounds(code) },
+        )
+    }
+
+    val pdfTextExtractor: LocalPdfTextExtractor by lazy {
+        PdfBoxAndroidTextExtractor(appContext)
+    }
+
+    val academicImportService by lazy {
+        AcademicImportService(
+            repository = repository,
+            preferencesRepository = preferencesRepository,
+            transactions = transactions,
+            time = time,
         )
     }
 

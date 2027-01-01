@@ -4,6 +4,7 @@ import app.pauta.data.local.entity.AbsenceRecordEntity
 import app.pauta.data.local.entity.AcademicEventEntity
 import app.pauta.data.local.entity.AcademicTermEntity
 import app.pauta.data.local.entity.ClassScheduleEntity
+import app.pauta.data.local.entity.ClassSessionOverrideEntity
 import app.pauta.data.local.entity.CourseOfferingEntity
 import app.pauta.data.local.entity.GradeUnitEntity
 import app.pauta.data.local.entity.IndicatorSnapshotEntity
@@ -13,6 +14,7 @@ import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.IndicatorSnapshot
@@ -117,6 +119,38 @@ fun ClassSchedule.toEntity() = ClassScheduleEntity(
     endTime = endTime,
     location = location,
     origin = origin,
+)
+
+fun ClassSessionOverrideEntity.toDomain() = ClassSessionOverride(
+    id = id,
+    courseId = courseId,
+    scheduleId = scheduleId,
+    type = type,
+    originalDate = originalDate,
+    newDate = newDate,
+    startTime = startTime,
+    endTime = endTime,
+    location = location,
+    note = note,
+    origin = origin,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
+)
+
+fun ClassSessionOverride.toEntity() = ClassSessionOverrideEntity(
+    id = id,
+    courseId = courseId,
+    scheduleId = scheduleId,
+    type = type,
+    originalDate = originalDate,
+    newDate = newDate,
+    startTime = startTime,
+    endTime = endTime,
+    location = location,
+    note = note,
+    origin = origin,
+    createdAt = createdAt,
+    updatedAt = updatedAt,
 )
 
 fun AbsenceRecordEntity.toDomain() = AbsenceRecord(

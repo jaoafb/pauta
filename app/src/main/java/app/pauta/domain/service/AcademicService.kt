@@ -7,7 +7,9 @@ import app.pauta.domain.error.failValidation
 import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DataOrigin
@@ -254,6 +256,183 @@ class AcademicService(
     suspend fun deleteClassSchedule(scheduleId: Long) {
         repository.deleteSchedule(scheduleId)
     }
+
+    suspend fun cancelClassOccurrence(
+        courseId: Long,
+        scheduleId: Long,
+        originalDate: LocalDate,
+        note: String? = null,
+    ): Long {
+        val now = time.now()
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        return transactions.runInTransaction {
+            repository.getCourse(courseId) ?: failNotFound("Disciplina não encontrada.")
+            val existing = repository.getClassOverrideForOccurrence(scheduleId, originalDate)
+            if (existing != null) {
+                repository.updateClassOverride(
+                    existing.copy(
+                        type = ClassOverrideType.CANCELED,
+                        newDate = null,
+                        startTime = null,
+                        endTime = null,
+                        location = null,
+                        note = cleanNote,
+                        updatedAt = now,
+                    ),
+                )
+                existing.id
+            } else {
+                repository.insertClassOverride(
+                    ClassSessionOverride(
+                        courseId = courseId,
+                        scheduleId = scheduleId,
+                        type = ClassOverrideType.CANCELED,
+                        originalDate = originalDate,
+                        note = cleanNote,
+                        origin = DataOrigin.MANUAL,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun modifyClassOccurrence(
+        courseId: Long,
+        scheduleId: Long,
+        originalDate: LocalDate,
+        newDate: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        note: String? = null,
+    ): Long {
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val overrideType = if (newDate == originalDate) ClassOverrideType.MODIFIED else ClassOverrideType.RESCHEDULED
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val now = time.now()
+        return transactions.runInTransaction {
+            repository.getCourse(courseId) ?: failNotFound("Disciplina não encontrada.")
+            val existing = repository.getClassOverrideForOccurrence(scheduleId, originalDate)
+            if (existing != null) {
+                repository.updateClassOverride(
+                    existing.copy(
+                        type = overrideType,
+                        newDate = newDate,
+                        startTime = startTime,
+                        endTime = endTime,
+                        location = cleanLocation,
+                        note = cleanNote,
+                        updatedAt = now,
+                    ),
+                )
+                existing.id
+            } else {
+                repository.insertClassOverride(
+                    ClassSessionOverride(
+                        courseId = courseId,
+                        scheduleId = scheduleId,
+                        type = overrideType,
+                        originalDate = originalDate,
+                        newDate = newDate,
+                        startTime = startTime,
+                        endTime = endTime,
+                        location = cleanLocation,
+                        note = cleanNote,
+                        origin = DataOrigin.MANUAL,
+                        createdAt = now,
+                        updatedAt = now,
+                    ),
+                )
+            }
+        }
+    }
+
+    suspend fun createMakeupClass(
+        courseId: Long,
+        date: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        note: String? = null,
+    ): Long {
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val now = time.now()
+        return transactions.runInTransaction {
+            repository.getCourse(courseId) ?: failNotFound("Disciplina não encontrada.")
+            repository.insertClassOverride(
+                ClassSessionOverride(
+                    courseId = courseId,
+                    scheduleId = null,
+                    type = ClassOverrideType.MAKEUP,
+                    originalDate = null,
+                    newDate = date,
+                    startTime = startTime,
+                    endTime = endTime,
+                    location = cleanLocation,
+                    note = cleanNote,
+                    origin = DataOrigin.MANUAL,
+                    createdAt = now,
+                    updatedAt = now,
+                ),
+            )
+        }
+    }
+
+    suspend fun updateClassOverride(
+        overrideId: Long,
+        newDate: LocalDate,
+        startTime: LocalTime,
+        endTime: LocalTime,
+        location: String?,
+        note: String? = null,
+    ) {
+        if (!endTime.isAfter(startTime)) {
+            failValidation("O horário de término deve ser depois do início.")
+        }
+        val cleanLocation = location?.trim()?.takeIf { it.isNotEmpty() }
+        val cleanNote = note?.trim()?.takeIf { it.isNotEmpty() }
+        val now = time.now()
+        transactions.runInTransaction {
+            val current = repository.getClassOverride(overrideId) ?: failNotFound("Alteração de aula não encontrada.")
+            val newType = if (current.type == ClassOverrideType.MAKEUP || current.scheduleId == null) {
+                ClassOverrideType.MAKEUP
+            } else if (newDate == current.originalDate) {
+                ClassOverrideType.MODIFIED
+            } else {
+                ClassOverrideType.RESCHEDULED
+            }
+            repository.updateClassOverride(
+                current.copy(
+                    type = newType,
+                    newDate = newDate,
+                    startTime = startTime,
+                    endTime = endTime,
+                    location = cleanLocation,
+                    note = cleanNote,
+                    updatedAt = now,
+                ),
+            )
+        }
+    }
+
+    suspend fun deleteClassOverrideReturningSnapshot(overrideId: Long): ClassSessionOverride? =
+        transactions.runInTransaction {
+            val current = repository.getClassOverride(overrideId) ?: return@runInTransaction null
+            repository.deleteClassOverride(overrideId)
+            current
+        }
+
+    suspend fun restoreClassOverride(snapshot: ClassSessionOverride): Long =
+        repository.insertClassOverride(snapshot)
 
     /**
      * Atualiza uma unidade avaliativa usando entrada textual com vírgula ou ponto.
@@ -544,6 +723,7 @@ class AcademicService(
                 events = ctx.events,
                 institutionalEvents = ctx.institutionalEvents,
                 officialBounds = ctx.officialBounds,
+                classOverrides = ctx.classOverrides,
             )
 
             val datesToSave = if (conflicts.isEmpty()) {
@@ -636,6 +816,7 @@ class AcademicService(
                     institutionalEvents = ctx.institutionalEvents,
                     officialBounds = ctx.officialBounds,
                     ignoreEventIds = setOf(current.id),
+                    classOverrides = ctx.classOverrides,
                 )
                 if (conflicts.isNotEmpty()) {
                     failConflict("Há conflito com compromissos já agendados.", conflicts)
@@ -688,6 +869,7 @@ class AcademicService(
                     institutionalEvents = ctx.institutionalEvents,
                     officialBounds = ctx.officialBounds,
                     ignoreEventIds = seriesIds,
+                    classOverrides = ctx.classOverrides,
                 )
                 val datesToSave = if (conflicts.isEmpty()) {
                     expandedDates
@@ -780,6 +962,7 @@ class AcademicService(
         val activeTerm: AcademicTerm?,
         val activeCourses: List<CourseOffering>,
         val schedules: List<ClassSchedule>,
+        val classOverrides: List<ClassSessionOverride>,
         val events: List<AcademicEvent>,
         val institutionalEvents: List<app.pauta.domain.model.InstitutionalCalendarEvent>,
         val officialBounds: OfficialTermBounds?,
@@ -805,6 +988,7 @@ class AcademicService(
             activeTerm = activeTerm,
             activeCourses = activeCourses,
             schedules = repository.getAllSchedules(),
+            classOverrides = repository.getAllClassOverrides(),
             events = repository.getAllEvents(),
             institutionalEvents = instEvents,
             officialBounds = activeTerm?.let { officialTermBoundsLookup(it.code) },

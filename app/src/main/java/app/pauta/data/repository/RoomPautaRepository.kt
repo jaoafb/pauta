@@ -9,7 +9,9 @@ import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
+import java.time.LocalDate
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.IndicatorSnapshot
 import app.pauta.domain.model.InstitutionalCalendarEvent
@@ -44,6 +46,7 @@ class RoomPautaRepository(
     private val courseDao = db.courseDao()
     private val unitDao = db.gradeUnitDao()
     private val scheduleDao = db.scheduleDao()
+    private val classOverrideDao = db.classOverrideDao()
     private val absenceDao = db.absenceDao()
     private val eventDao = db.eventDao()
     private val indicatorDao = db.indicatorDao()
@@ -60,6 +63,9 @@ class RoomPautaRepository(
     )
     private val sharedAllSchedulesFlow: Flow<List<ClassSchedule>> = share(
         gatedFlow { scheduleDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
+    )
+    private val sharedAllClassOverridesFlow: Flow<List<ClassSessionOverride>> = share(
+        gatedFlow { classOverrideDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
     )
     private val sharedAllAbsencesFlow: Flow<List<AbsenceRecord>> = share(
         gatedFlow { absenceDao.observeAll().map { list -> list.map { it.toDomain() } }.distinctUntilChanged() },
@@ -96,6 +102,8 @@ class RoomPautaRepository(
     }
 
     override fun observeAllSchedules(): Flow<List<ClassSchedule>> = sharedAllSchedulesFlow
+
+    override fun observeAllClassOverrides(): Flow<List<ClassSessionOverride>> = sharedAllClassOverridesFlow
 
     override fun observeAbsences(courseId: Long): Flow<List<AbsenceRecord>> = gatedFlow {
         absenceDao.observeForCourse(courseId).map { list -> list.map { it.toDomain() } }.distinctUntilChanged()
@@ -173,6 +181,21 @@ class RoomPautaRepository(
         return scheduleDao.getForCourse(courseId).map { it.toDomain() }
     }
 
+    override suspend fun getAllClassOverrides(): List<ClassSessionOverride> {
+        recoveryGate?.awaitReady()
+        return classOverrideDao.getAll().map { it.toDomain() }
+    }
+
+    override suspend fun getClassOverride(id: Long): ClassSessionOverride? {
+        recoveryGate?.awaitReady()
+        return classOverrideDao.getById(id)?.toDomain()
+    }
+
+    override suspend fun getClassOverrideForOccurrence(scheduleId: Long, originalDate: LocalDate): ClassSessionOverride? {
+        recoveryGate?.awaitReady()
+        return classOverrideDao.getByScheduleAndOriginalDate(scheduleId, originalDate)?.toDomain()
+    }
+
     override suspend fun getInstitutionalMeta(): InstitutionalCalendarMeta? {
         recoveryGate?.awaitReady()
         return institutionalDao.getMeta()?.toDomain()
@@ -192,6 +215,12 @@ class RoomPautaRepository(
     override suspend fun updateGradeUnit(unit: GradeUnit) = unitDao.update(unit.toEntity())
     override suspend fun insertSchedule(schedule: ClassSchedule): Long = scheduleDao.insert(schedule.toEntity())
     override suspend fun deleteSchedule(scheduleId: Long) = scheduleDao.deleteById(scheduleId)
+    override suspend fun insertClassOverride(override: ClassSessionOverride): Long =
+        classOverrideDao.insert(override.toEntity())
+    override suspend fun updateClassOverride(override: ClassSessionOverride) =
+        classOverrideDao.update(override.toEntity())
+    override suspend fun deleteClassOverride(overrideId: Long) =
+        classOverrideDao.deleteById(overrideId)
     override suspend fun insertAbsence(absence: AbsenceRecord): Long = absenceDao.insert(absence.toEntity())
     override suspend fun updateAbsence(absence: AbsenceRecord) = absenceDao.update(absence.toEntity())
     override suspend fun deleteAbsence(absenceId: Long) = absenceDao.deleteById(absenceId)
@@ -200,6 +229,11 @@ class RoomPautaRepository(
     override suspend fun deleteEvent(eventId: Long) = eventDao.deleteById(eventId)
     override suspend fun deleteEventsByRecurrenceGroup(groupId: String) =
         eventDao.deleteByRecurrenceGroup(groupId)
+
+    override suspend fun upsertOfficialIndicatorSnapshot(snapshot: IndicatorSnapshot): Long {
+        indicatorDao.deleteOfficialByTypeAndTerm(snapshot.type, snapshot.termCode)
+        return indicatorDao.insert(snapshot.toEntity())
+    }
 
     override suspend fun replaceInstitutionalCalendar(
         meta: InstitutionalCalendarMeta,
@@ -261,8 +295,10 @@ class RoomPautaRepository(
         absences: List<AbsenceRecord>,
         events: List<AcademicEvent>,
         indicators: List<IndicatorSnapshot>,
+        classOverrides: List<ClassSessionOverride>,
     ) {
         db.withTransaction {
+            classOverrideDao.deleteAll()
             eventDao.deleteAll()
             absenceDao.deleteAll()
             scheduleDao.deleteAll()
@@ -275,6 +311,7 @@ class RoomPautaRepository(
             if (courses.isNotEmpty()) courseDao.insertAll(courses.map { it.toEntity() })
             if (gradeUnits.isNotEmpty()) unitDao.insertAll(gradeUnits.map { it.toEntity() })
             if (schedules.isNotEmpty()) scheduleDao.insertAll(schedules.map { it.toEntity() })
+            if (classOverrides.isNotEmpty()) classOverrideDao.insertAll(classOverrides.map { it.toEntity() })
             if (absences.isNotEmpty()) absenceDao.insertAll(absences.map { it.toEntity() })
             if (events.isNotEmpty()) eventDao.insertAll(events.map { it.toEntity() })
             if (indicators.isNotEmpty()) indicatorDao.insertAll(indicators.map { it.toEntity() })

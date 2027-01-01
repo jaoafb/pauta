@@ -12,6 +12,7 @@ import app.pauta.ui.courses.CourseDetailViewModel
 import app.pauta.ui.courses.CoursesViewModel
 import app.pauta.ui.history.HistoryViewModel
 import app.pauta.ui.home.HomeViewModel
+import app.pauta.ui.importer.ImportDocumentViewModel
 import app.pauta.ui.preferences.PreferencesViewModel
 
 object AppViewModelProvider {
@@ -60,6 +61,10 @@ object AppViewModelProvider {
         initializer {
             val c = pautaApplication().container
             PreferencesViewModel(c.preferencesRepository, c.backupService)
+        }
+        initializer {
+            val c = pautaApplication().container
+            ImportDocumentViewModel(c.pdfTextExtractor, c.academicImportService)
         }
     }
 }

@@ -58,8 +58,8 @@ class PautaMotionRegressionTest {
     }
 
     @Test
-    fun databaseVersionIsV2AndSingleWriteUndoIntegrityPreserved() = runTest {
-        assertEquals(2, db.openHelper.readableDatabase.version)
+    fun databaseVersionIsV3AndSingleWriteUndoIntegrityPreserved() = runTest {
+        assertEquals(3, db.openHelper.readableDatabase.version)
 
         val courseId = service.createCourse("Direito Constitucional I", "2027.1", workloadHours = 60)
         val absenceId = service.registerAbsence(courseId, LocalDate.of(2027, 3, 8), 2)

@@ -6,8 +6,12 @@ import app.pauta.domain.model.AcademicIndicatorType
 import app.pauta.domain.model.AcademicTerm
 import app.pauta.domain.model.AgendaItemKind
 import app.pauta.domain.model.AttendanceSummary
+import app.pauta.domain.model.CalendarCategoryFilter
 import app.pauta.domain.model.CalendarMonthGrid
+import app.pauta.domain.model.CanceledClassSlot
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DayScheduleItem
@@ -21,6 +25,9 @@ import app.pauta.domain.model.IndicatorOverview
 import app.pauta.domain.model.IndicatorPoint
 import app.pauta.domain.model.IndicatorSnapshot
 import app.pauta.domain.model.InstitutionalCalendarEvent
+import app.pauta.domain.model.InstitutionalDisplayPolicy
+import app.pauta.domain.model.InstitutionalEventCategory
+import app.pauta.domain.model.InstitutionalMilestoneKind
 import app.pauta.domain.model.MakeupSimulationResult
 import app.pauta.domain.model.OfficialTermBounds
 import app.pauta.domain.model.RequiredGradeGuidance
@@ -28,12 +35,15 @@ import app.pauta.domain.model.RequiredGradeStatus
 import app.pauta.domain.model.SemesterAverageResult
 import app.pauta.domain.model.SemesterHistorySummary
 import app.pauta.domain.model.SimulatedUnitInput
+import app.pauta.domain.model.WeeklyTimetableDay
+import app.pauta.domain.model.WeeklyTimetableEntry
 import java.math.BigDecimal
 import java.math.RoundingMode
 import java.time.DayOfWeek
 import java.time.LocalDate
 import java.time.LocalTime
 import java.time.YearMonth
+import java.time.temporal.ChronoUnit
 import java.time.temporal.TemporalAdjusters
 
 sealed class GradeParseResult {
@@ -558,6 +568,95 @@ object AcademicCalculator {
 }
 
 object AgendaResolver {
+    private const val MIN_FREE_GAP_MINUTES = 15L
+
+    data class ResolvedClassSlot(
+        val key: String,
+        val course: CourseOffering,
+        val scheduleId: Long?,
+        val overrideId: Long?,
+        val overrideType: ClassOverrideType?,
+        val date: LocalDate,
+        val startTime: LocalTime,
+        val endTime: LocalTime,
+        val location: String?,
+        val note: String?,
+    )
+
+    /**
+     * Resolve aulas efetivas em `date`, aplicando alterações pontuais (`CANCELED`, `MODIFIED`,
+     * `RESCHEDULED` e `MAKEUP`) sem alterar a grade semanal recorrente.
+     */
+    fun resolveEffectiveClassesForDate(
+        date: LocalDate,
+        activeTermCourses: List<CourseOffering>,
+        schedules: List<ClassSchedule>,
+        classOverrides: List<ClassSessionOverride> = emptyList(),
+        activeTerm: AcademicTerm? = null,
+        officialTermBounds: OfficialTermBounds? = null,
+        institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
+    ): List<ResolvedClassSlot> {
+        val courseById = activeTermCourses.associateBy { it.id }
+        val activeInstitutionalOnDate = institutionalEvents.filter { isInstitutionalOnDate(it, date) }
+        val classesSuspended = activeInstitutionalOnDate.any { it.suspendsClasses }
+        val withinTermBounds = isDateWithinTermBounds(date, activeTerm, officialTermBounds)
+
+        val overriddenScheduleIdsOnDate = HashSet<Long>()
+        for (ov in classOverrides) {
+            if (ov.scheduleId != null && ov.originalDate == date) {
+                overriddenScheduleIdsOnDate.add(ov.scheduleId)
+            }
+        }
+
+        val result = ArrayList<ResolvedClassSlot>()
+
+        if (withinTermBounds && !classesSuspended) {
+            for (schedule in schedules) {
+                if (schedule.dayOfWeek != date.dayOfWeek) continue
+                if (schedule.id in overriddenScheduleIdsOnDate) continue
+                val course = courseById[schedule.courseId] ?: continue
+                result.add(
+                    ResolvedClassSlot(
+                        key = "class_${schedule.id}_$date",
+                        course = course,
+                        scheduleId = schedule.id,
+                        overrideId = null,
+                        overrideType = null,
+                        date = date,
+                        startTime = schedule.startTime,
+                        endTime = schedule.endTime,
+                        location = schedule.location,
+                        note = null,
+                    ),
+                )
+            }
+        }
+
+        for (ov in classOverrides) {
+            if (ov.type == ClassOverrideType.CANCELED) continue
+            if (ov.newDate != date) continue
+            val start = ov.startTime ?: continue
+            val end = ov.endTime ?: continue
+            val course = courseById[ov.courseId] ?: continue
+            result.add(
+                ResolvedClassSlot(
+                    key = "class_ov_${ov.id}_$date",
+                    course = course,
+                    scheduleId = ov.scheduleId,
+                    overrideId = ov.id,
+                    overrideType = ov.type,
+                    date = date,
+                    startTime = start,
+                    endTime = end,
+                    location = ov.location,
+                    note = ov.note,
+                ),
+            )
+        }
+
+        return result.sortedWith(compareBy<ResolvedClassSlot>({ it.startTime }, { it.course.name.lowercase() }))
+    }
+
     fun buildDayItems(
         date: LocalDate,
         activeTermCourses: List<CourseOffering>,
@@ -566,33 +665,36 @@ object AgendaResolver {
         activeTerm: AcademicTerm? = null,
         officialTermBounds: OfficialTermBounds? = null,
         institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
+        classOverrides: List<ClassSessionOverride> = emptyList(),
     ): List<DayScheduleItem> {
         val courseById = activeTermCourses.associateBy { it.id }
         val activeInstitutionalOnDate = institutionalEvents.filter { isInstitutionalOnDate(it, date) }
-        val classesSuspended = activeInstitutionalOnDate.any { it.suspendsClasses }
-        val withinTermBounds = isDateWithinTermBounds(date, activeTerm, officialTermBounds)
 
-        val classItems = if (withinTermBounds && !classesSuspended) {
-            schedules
-                .filter { it.dayOfWeek == date.dayOfWeek }
-                .mapNotNull { schedule ->
-                    val course = courseById[schedule.courseId] ?: return@mapNotNull null
-                    DayScheduleItem(
-                        key = "class_${schedule.id}_$date",
-                        kind = AgendaItemKind.CLASS,
-                        title = course.name,
-                        subtitle = course.code,
-                        date = date,
-                        startTime = schedule.startTime,
-                        endTime = schedule.endTime,
-                        isAllDay = false,
-                        location = schedule.location,
-                        courseId = course.id,
-                        eventId = null,
-                    )
-                }
-        } else {
-            emptyList()
+        val classItems = resolveEffectiveClassesForDate(
+            date = date,
+            activeTermCourses = activeTermCourses,
+            schedules = schedules,
+            classOverrides = classOverrides,
+            activeTerm = activeTerm,
+            officialTermBounds = officialTermBounds,
+            institutionalEvents = institutionalEvents,
+        ).map { slot ->
+            DayScheduleItem(
+                key = slot.key,
+                kind = AgendaItemKind.CLASS,
+                title = slot.course.name,
+                subtitle = slot.course.code,
+                date = date,
+                startTime = slot.startTime,
+                endTime = slot.endTime,
+                isAllDay = false,
+                location = slot.location,
+                courseId = slot.course.id,
+                eventId = null,
+                scheduleId = slot.scheduleId,
+                classOverrideId = slot.overrideId,
+                classOverrideType = slot.overrideType,
+            )
         }
 
         val eventItems = events
@@ -618,11 +720,12 @@ object AgendaResolver {
                 )
             }
 
-        val institutionalItems = activeInstitutionalOnDate.map { inst ->
+        val institutionalItems = institutionalEvents.mapNotNull { inst ->
+            val milestone = institutionalMilestoneOnDate(inst, date) ?: return@mapNotNull null
             DayScheduleItem(
-                key = "inst_${inst.id}_$date",
+                key = "inst_${inst.id}_${milestone.name}_$date",
                 kind = AgendaItemKind.INSTITUTIONAL,
-                title = inst.title,
+                title = formatInstitutionalMilestoneTitle(inst, milestone),
                 subtitle = inst.description,
                 date = date,
                 startTime = null,
@@ -632,6 +735,10 @@ object AgendaResolver {
                 courseId = null,
                 eventId = null,
                 institutionalCategory = inst.category,
+                institutionalEventId = inst.id,
+                institutionalStartDate = inst.startDate,
+                institutionalEndDate = inst.endDate,
+                institutionalMilestone = milestone,
             )
         }
 
@@ -655,6 +762,7 @@ object AgendaResolver {
         activeTerm: AcademicTerm? = null,
         officialTermBounds: OfficialTermBounds? = null,
         institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
+        classOverrides: List<ClassSessionOverride> = emptyList(),
     ): HomeAgenda {
         val todayItems = buildDayItems(
             date = today,
@@ -664,6 +772,7 @@ object AgendaResolver {
             activeTerm = activeTerm,
             officialTermBounds = officialTermBounds,
             institutionalEvents = institutionalEvents,
+            classOverrides = classOverrides,
         )
         val todayClasses = todayItems.filter { it.kind == AgendaItemKind.CLASS }
         // Seleciona a aula atual (não encerrada) ou a próxima aula do dia.
@@ -731,7 +840,7 @@ object AgendaResolver {
 
     /**
      * Grade mensal Segunda a Domingo (`DayOfWeek.MONDAY`).
-     * Pré-indexa horários por `DayOfWeek`, limites do período e eventos no intervalo para evitar O(dias × (horários + eventos)).
+     * Pré-indexa horários por `DayOfWeek`, limites do período, alterações pontuais e eventos.
      */
     fun buildMonthGrid(
         month: YearMonth,
@@ -741,6 +850,7 @@ object AgendaResolver {
         activeTerm: AcademicTerm? = null,
         officialTermBounds: OfficialTermBounds? = null,
         institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
+        classOverrides: List<ClassSessionOverride> = emptyList(),
     ): CalendarMonthGrid {
         val firstOfMonth = month.atDay(1)
         val lastOfMonth = month.atEndOfMonth()
@@ -748,10 +858,22 @@ object AgendaResolver {
         val gridEnd = lastOfMonth.with(TemporalAdjusters.nextOrSame(DayOfWeek.SUNDAY))
 
         val activeCourseIds = activeTermCourses.mapTo(HashSet(activeTermCourses.size)) { it.id }
-        val classDays = HashSet<DayOfWeek>(7)
-        for (schedule in schedules) {
-            if (schedule.courseId in activeCourseIds) {
-                classDays.add(schedule.dayOfWeek)
+        val activeSchedules = schedules.filter { it.courseId in activeCourseIds }
+        val schedulesByDay = activeSchedules.groupBy { it.dayOfWeek }
+
+        val overridesByOriginalDate = HashMap<LocalDate, MutableSet<Long>>()
+        val activeOverrideDates = HashSet<LocalDate>()
+        for (ov in classOverrides) {
+            if (ov.courseId !in activeCourseIds) continue
+            if (ov.scheduleId != null && ov.originalDate != null &&
+                !ov.originalDate.isBefore(gridStart) && !ov.originalDate.isAfter(gridEnd)
+            ) {
+                overridesByOriginalDate.getOrPut(ov.originalDate) { HashSet() }.add(ov.scheduleId)
+            }
+            if (ov.type != ClassOverrideType.CANCELED && ov.newDate != null &&
+                !ov.newDate.isBefore(gridStart) && !ov.newDate.isAfter(gridEnd)
+            ) {
+                activeOverrideDates.add(ov.newDate)
             }
         }
 
@@ -763,13 +885,15 @@ object AgendaResolver {
             val rangeStart = if (inst.startDate.isBefore(gridStart)) gridStart else inst.startDate
             val rangeEnd = if (instEnd.isAfter(gridEnd)) gridEnd else instEnd
             if (rangeStart.isAfter(rangeEnd)) continue
-            var d = rangeStart
-            while (!d.isAfter(rangeEnd)) {
-                markers.getOrPut(d) { mutableSetOf() }.add(AgendaItemKind.INSTITUTIONAL)
-                if (inst.suspendsClasses) {
-                    suspendedDates.add(d)
+            if (inst.suspendsClasses) {
+                var s = rangeStart
+                while (!s.isAfter(rangeEnd)) {
+                    suspendedDates.add(s)
+                    s = s.plusDays(1)
                 }
-                d = d.plusDays(1)
+            }
+            for (d in institutionalDisplayDatesInRange(inst, gridStart, gridEnd)) {
+                markers.getOrPut(d) { mutableSetOf() }.add(AgendaItemKind.INSTITUTIONAL)
             }
         }
 
@@ -779,10 +903,12 @@ object AgendaResolver {
             val week = ArrayList<LocalDate>(7)
             for (i in 0 until 7) {
                 week.add(cursor)
-                if (cursor.dayOfWeek in classDays &&
-                    cursor !in suspendedDates &&
-                    isDateWithinTermBounds(cursor, activeTerm, officialTermBounds)
-                ) {
+                val hasRecurringClass = cursor !in suspendedDates &&
+                    isDateWithinTermBounds(cursor, activeTerm, officialTermBounds) &&
+                    schedulesByDay[cursor.dayOfWeek].orEmpty().any { sched ->
+                        sched.id !in overridesByOriginalDate[cursor].orEmpty()
+                    }
+                if (hasRecurringClass || cursor in activeOverrideDates) {
                     markers.getOrPut(cursor) { mutableSetOf() }.add(AgendaItemKind.CLASS)
                 }
                 cursor = cursor.plusDays(1)
@@ -804,6 +930,227 @@ object AgendaResolver {
             }
         }
         return CalendarMonthGrid(month = month, weeks = weeks, markersByDate = markers)
+    }
+
+    /**
+     * Grade semanal compacta de aulas com intervalos livres (`>= 15 min`).
+     * Exibe sempre Segunda a Sexta e inclui Sábado/Domingo quando houver aula efetiva ou cancelada.
+     */
+    fun buildWeeklyClassGrid(
+        weekAnchor: LocalDate,
+        activeTermCourses: List<CourseOffering>,
+        schedules: List<ClassSchedule>,
+        classOverrides: List<ClassSessionOverride> = emptyList(),
+        activeTerm: AcademicTerm? = null,
+        officialTermBounds: OfficialTermBounds? = null,
+        institutionalEvents: List<InstitutionalCalendarEvent> = emptyList(),
+    ): List<WeeklyTimetableDay> {
+        val courseById = activeTermCourses.associateBy { it.id }
+        val scheduleById = schedules.associateBy { it.id }
+        val weekDates = weekDatesFor(weekAnchor)
+        val result = ArrayList<WeeklyTimetableDay>(7)
+
+        for (date in weekDates) {
+            val holidayLabel = institutionalEvents
+                .firstOrNull { it.suspendsClasses && isInstitutionalOnDate(it, date) }
+                ?.title
+            val resolvedClasses = resolveEffectiveClassesForDate(
+                date = date,
+                activeTermCourses = activeTermCourses,
+                schedules = schedules,
+                classOverrides = classOverrides,
+                activeTerm = activeTerm,
+                officialTermBounds = officialTermBounds,
+                institutionalEvents = institutionalEvents,
+            )
+            val canceled = classOverrides
+                .filter { it.type == ClassOverrideType.CANCELED && it.originalDate == date && it.courseId in courseById }
+                .mapNotNull { ov ->
+                    val course = courseById[ov.courseId] ?: return@mapNotNull null
+                    val sched = ov.scheduleId?.let { scheduleById[it] }
+                    CanceledClassSlot(
+                        overrideId = ov.id,
+                        courseId = course.id,
+                        courseName = course.name,
+                        scheduleId = ov.scheduleId,
+                        date = date,
+                        originalStartTime = sched?.startTime ?: ov.startTime,
+                        originalEndTime = sched?.endTime ?: ov.endTime,
+                        note = ov.note,
+                    )
+                }
+
+            val isWeekend = date.dayOfWeek == DayOfWeek.SATURDAY || date.dayOfWeek == DayOfWeek.SUNDAY
+            if (isWeekend && resolvedClasses.isEmpty() && canceled.isEmpty()) {
+                continue
+            }
+
+            val entries = ArrayList<WeeklyTimetableEntry>()
+            var previousEnd: LocalTime? = null
+            for (slot in resolvedClasses) {
+                if (previousEnd != null && slot.startTime.isAfter(previousEnd)) {
+                    val gapMinutes = ChronoUnit.MINUTES.between(previousEnd, slot.startTime)
+                    if (gapMinutes >= MIN_FREE_GAP_MINUTES) {
+                        entries.add(
+                            WeeklyTimetableEntry.FreeGap(
+                                key = "gap_${date}_${previousEnd}_${slot.startTime}",
+                                startTime = previousEnd,
+                                endTime = slot.startTime,
+                                durationMinutes = gapMinutes,
+                            ),
+                        )
+                    }
+                }
+                entries.add(
+                    WeeklyTimetableEntry.ClassSlot(
+                        key = slot.key,
+                        courseId = slot.course.id,
+                        courseName = slot.course.name,
+                        scheduleId = slot.scheduleId,
+                        overrideId = slot.overrideId,
+                        overrideType = slot.overrideType,
+                        date = date,
+                        startTime = slot.startTime,
+                        endTime = slot.endTime,
+                        location = slot.location,
+                        note = slot.note,
+                    ),
+                )
+                previousEnd = if (previousEnd == null || slot.endTime.isAfter(previousEnd)) {
+                    slot.endTime
+                } else {
+                    previousEnd
+                }
+            }
+            result.add(
+                WeeklyTimetableDay(
+                    date = date,
+                    holidayLabel = holidayLabel,
+                    entries = entries,
+                    canceledClasses = canceled,
+                ),
+            )
+        }
+        return result
+    }
+
+    fun filterDayItems(
+        items: List<DayScheduleItem>,
+        activeFilters: Set<CalendarCategoryFilter>,
+    ): List<DayScheduleItem> {
+        if (activeFilters.size == CalendarCategoryFilter.entries.size) return items
+        return items.filter { it.kind.toFilterCategory() in activeFilters }
+    }
+
+    fun filterMonthMarkers(
+        markersByDate: Map<LocalDate, Set<AgendaItemKind>>,
+        activeFilters: Set<CalendarCategoryFilter>,
+    ): Map<LocalDate, Set<AgendaItemKind>> {
+        if (activeFilters.size == CalendarCategoryFilter.entries.size) return markersByDate
+        return markersByDate.mapValues { (_, kinds) ->
+            kinds.filterTo(LinkedHashSet()) { it.toFilterCategory() in activeFilters }
+        }.filterValues { it.isNotEmpty() }
+    }
+
+    /**
+     * Política explícita de exibição de eventos institucionais (Fase 02.2):
+     * - Eventos de 1 dia -> PUNCTUAL (uma única ocorrência).
+     * - Feriados, recessos e suspensões de aula multi-dia -> CONTINUOUS (todos os dias do intervalo).
+     * - Prazos multi-dia de matrícula e solicitações acadêmicas (sem suspensão de aulas) ->
+     *   DEADLINE_BOUNDARIES (apenas marco de abertura em startDate e encerramento em endDate).
+     */
+    fun institutionalDisplayPolicy(event: InstitutionalCalendarEvent): app.pauta.domain.model.InstitutionalDisplayPolicy {
+        val end = event.endDate
+        if (end == null || !end.isAfter(event.startDate)) {
+            return app.pauta.domain.model.InstitutionalDisplayPolicy.PUNCTUAL
+        }
+        if (event.suspendsClasses ||
+            event.category == InstitutionalEventCategory.RECESS ||
+            event.category == InstitutionalEventCategory.HOLIDAY
+        ) {
+            return app.pauta.domain.model.InstitutionalDisplayPolicy.CONTINUOUS
+        }
+        return when (event.category) {
+            InstitutionalEventCategory.ENROLLMENT,
+            InstitutionalEventCategory.ACADEMIC_DEADLINE ->
+                app.pauta.domain.model.InstitutionalDisplayPolicy.DEADLINE_BOUNDARIES
+            InstitutionalEventCategory.TERM_BOUNDARY ->
+                app.pauta.domain.model.InstitutionalDisplayPolicy.DEADLINE_BOUNDARIES
+            else -> app.pauta.domain.model.InstitutionalDisplayPolicy.CONTINUOUS
+        }
+    }
+
+    fun institutionalMilestoneOnDate(
+        event: InstitutionalCalendarEvent,
+        date: LocalDate,
+    ): app.pauta.domain.model.InstitutionalMilestoneKind? {
+        return when (institutionalDisplayPolicy(event)) {
+            app.pauta.domain.model.InstitutionalDisplayPolicy.PUNCTUAL ->
+                if (date == event.startDate) app.pauta.domain.model.InstitutionalMilestoneKind.SINGLE else null
+            app.pauta.domain.model.InstitutionalDisplayPolicy.DEADLINE_BOUNDARIES -> when (date) {
+                event.startDate -> app.pauta.domain.model.InstitutionalMilestoneKind.OPENING
+                event.endDate -> app.pauta.domain.model.InstitutionalMilestoneKind.CLOSING
+                else -> null
+            }
+            app.pauta.domain.model.InstitutionalDisplayPolicy.CONTINUOUS ->
+                if (isInstitutionalOnDate(event, date)) app.pauta.domain.model.InstitutionalMilestoneKind.CONTINUOUS else null
+        }
+    }
+
+    fun institutionalDisplayDatesInRange(
+        event: InstitutionalCalendarEvent,
+        rangeStart: LocalDate,
+        rangeEnd: LocalDate,
+    ): List<LocalDate> {
+        return when (institutionalDisplayPolicy(event)) {
+            app.pauta.domain.model.InstitutionalDisplayPolicy.PUNCTUAL -> {
+                if (!event.startDate.isBefore(rangeStart) && !event.startDate.isAfter(rangeEnd)) {
+                    listOf(event.startDate)
+                } else {
+                    emptyList()
+                }
+            }
+            app.pauta.domain.model.InstitutionalDisplayPolicy.DEADLINE_BOUNDARIES -> buildList {
+                if (!event.startDate.isBefore(rangeStart) && !event.startDate.isAfter(rangeEnd)) {
+                    add(event.startDate)
+                }
+                val end = event.endDate
+                if (end != null && end != event.startDate && !end.isBefore(rangeStart) && !end.isAfter(rangeEnd)) {
+                    add(end)
+                }
+            }
+            app.pauta.domain.model.InstitutionalDisplayPolicy.CONTINUOUS -> {
+                val evEnd = event.endDate ?: event.startDate
+                val start = if (event.startDate.isBefore(rangeStart)) rangeStart else event.startDate
+                val end = if (evEnd.isAfter(rangeEnd)) rangeEnd else evEnd
+                if (start.isAfter(end)) return emptyList()
+                val dates = ArrayList<LocalDate>()
+                var cursor = start
+                while (!cursor.isAfter(end)) {
+                    dates.add(cursor)
+                    cursor = cursor.plusDays(1)
+                }
+                dates
+            }
+        }
+    }
+
+    fun formatInstitutionalMilestoneTitle(
+        event: InstitutionalCalendarEvent,
+        milestone: app.pauta.domain.model.InstitutionalMilestoneKind,
+    ): String = when (milestone) {
+        app.pauta.domain.model.InstitutionalMilestoneKind.OPENING -> "Início · ${event.title}"
+        app.pauta.domain.model.InstitutionalMilestoneKind.CLOSING -> "Encerramento · ${event.title}"
+        app.pauta.domain.model.InstitutionalMilestoneKind.SINGLE,
+        app.pauta.domain.model.InstitutionalMilestoneKind.CONTINUOUS -> event.title
+    }
+
+    fun AgendaItemKind.toFilterCategory(): CalendarCategoryFilter = when (this) {
+        AgendaItemKind.CLASS -> CalendarCategoryFilter.CLASSES
+        AgendaItemKind.ASSESSMENT_EXAM, AgendaItemKind.ASSESSMENT_WORK -> CalendarCategoryFilter.ASSESSMENTS
+        AgendaItemKind.STUDY -> CalendarCategoryFilter.STUDIES
+        AgendaItemKind.ACADEMIC_COMMITMENT -> CalendarCategoryFilter.COMMITMENTS
+        AgendaItemKind.INSTITUTIONAL -> CalendarCategoryFilter.INSTITUTIONAL
     }
 
     /** Semana Segunda a Domingo contendo `anchor`. */

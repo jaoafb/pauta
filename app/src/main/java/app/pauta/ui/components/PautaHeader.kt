@@ -24,7 +24,7 @@ import app.pauta.ui.theme.PautaTextStyles
 import app.pauta.ui.theme.PautaTheme
 
 /**
- * Cabeçalho raiz das 4 abas principais (`pauta.` + contexto/preferências 48 dp).
+ * Cabeçalho raiz das 4 abas principais (`pauta` + contexto/preferências 48 dp).
  * O recorte da barra de status é aplicado no contêiner pai para impedir invasão durante o scroll.
  */
 @Composable
@@ -55,7 +55,7 @@ fun PautaRootHeader(
         ) {
             Column(modifier = Modifier.weight(1f)) {
                 Text(
-                    text = "pauta.",
+                    text = "pauta",
                     style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
                 )
                 Text(

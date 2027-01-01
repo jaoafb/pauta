@@ -4,6 +4,7 @@ import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.GradeUnit
 import app.pauta.domain.model.IndicatorSnapshot
@@ -15,6 +16,7 @@ import app.pauta.domain.model.UfrnCampus
 import app.pauta.domain.model.UserPreferences
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
+import java.time.LocalDate
 
 interface TransactionRunner {
     suspend fun <T> runInTransaction(block: suspend () -> T): T
@@ -28,6 +30,7 @@ interface PautaRepository {
     fun observeAllGradeUnits(): Flow<List<GradeUnit>>
     fun observeSchedules(courseId: Long): Flow<List<ClassSchedule>>
     fun observeAllSchedules(): Flow<List<ClassSchedule>>
+    fun observeAllClassOverrides(): Flow<List<ClassSessionOverride>>
     fun observeAbsences(courseId: Long): Flow<List<AbsenceRecord>>
     fun observeAllAbsences(): Flow<List<AbsenceRecord>>
     fun observeEventsForCourse(courseId: Long): Flow<List<AcademicEvent>>
@@ -46,6 +49,9 @@ interface PautaRepository {
     suspend fun getEventsByRecurrenceGroup(groupId: String): List<AcademicEvent>
     suspend fun getCoursesInTerm(termId: Long): List<CourseOffering>
     suspend fun getSchedulesForCourse(courseId: Long): List<ClassSchedule>
+    suspend fun getAllClassOverrides(): List<ClassSessionOverride>
+    suspend fun getClassOverride(id: Long): ClassSessionOverride?
+    suspend fun getClassOverrideForOccurrence(scheduleId: Long, originalDate: LocalDate): ClassSessionOverride?
     suspend fun getInstitutionalMeta(): InstitutionalCalendarMeta?
     suspend fun getInstitutionalEvents(): List<InstitutionalCalendarEvent>
 
@@ -58,6 +64,9 @@ interface PautaRepository {
     suspend fun updateGradeUnit(unit: GradeUnit)
     suspend fun insertSchedule(schedule: ClassSchedule): Long
     suspend fun deleteSchedule(scheduleId: Long)
+    suspend fun insertClassOverride(override: ClassSessionOverride): Long
+    suspend fun updateClassOverride(override: ClassSessionOverride)
+    suspend fun deleteClassOverride(overrideId: Long)
     suspend fun insertAbsence(absence: AbsenceRecord): Long
     suspend fun updateAbsence(absence: AbsenceRecord)
     suspend fun deleteAbsence(absenceId: Long)
@@ -65,6 +74,7 @@ interface PautaRepository {
     suspend fun updateEvent(event: AcademicEvent)
     suspend fun deleteEvent(eventId: Long)
     suspend fun deleteEventsByRecurrenceGroup(groupId: String)
+    suspend fun upsertOfficialIndicatorSnapshot(snapshot: IndicatorSnapshot): Long
 
     suspend fun replaceInstitutionalCalendar(
         meta: InstitutionalCalendarMeta,
@@ -88,6 +98,7 @@ interface PautaRepository {
         absences: List<AbsenceRecord>,
         events: List<AcademicEvent>,
         indicators: List<IndicatorSnapshot>,
+        classOverrides: List<ClassSessionOverride> = emptyList(),
     )
 }
 

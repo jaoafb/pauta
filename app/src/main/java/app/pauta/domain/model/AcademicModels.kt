@@ -92,6 +92,34 @@ enum class InstitutionalEventCategory(val label: String) {
     RECESS("Recesso"),
 }
 
+enum class InstitutionalDisplayPolicy {
+    PUNCTUAL,
+    DEADLINE_BOUNDARIES,
+    CONTINUOUS,
+}
+
+enum class InstitutionalMilestoneKind {
+    SINGLE,
+    OPENING,
+    CLOSING,
+    CONTINUOUS,
+}
+
+enum class CalendarCategoryFilter(val label: String) {
+    CLASSES("Aulas"),
+    ASSESSMENTS("Avaliações"),
+    STUDIES("Estudos"),
+    COMMITMENTS("Compromissos"),
+    INSTITUTIONAL("Institucional"),
+}
+
+enum class ClassOverrideType {
+    CANCELED,
+    MODIFIED,
+    RESCHEDULED,
+    MAKEUP,
+}
+
 enum class RecurrenceEditScope {
     SINGLE_OCCURRENCE,
     ENTIRE_SERIES,
@@ -152,6 +180,22 @@ data class ClassSchedule(
     val endTime: LocalTime,
     val location: String? = null,
     val origin: DataOrigin = DataOrigin.MANUAL,
+)
+
+data class ClassSessionOverride(
+    val id: Long = 0L,
+    val courseId: Long,
+    val scheduleId: Long? = null,
+    val type: ClassOverrideType,
+    val originalDate: LocalDate? = null,
+    val newDate: LocalDate? = null,
+    val startTime: LocalTime? = null,
+    val endTime: LocalTime? = null,
+    val location: String? = null,
+    val note: String? = null,
+    val origin: DataOrigin = DataOrigin.MANUAL,
+    val createdAt: Instant,
+    val updatedAt: Instant,
 )
 
 data class AbsenceRecord(
@@ -338,6 +382,54 @@ data class DayScheduleItem(
     val recurrenceGroupId: String? = null,
     val institutionalCategory: InstitutionalEventCategory? = null,
     val isRecurrenceException: Boolean = false,
+    val scheduleId: Long? = null,
+    val classOverrideId: Long? = null,
+    val classOverrideType: ClassOverrideType? = null,
+    val institutionalEventId: String? = null,
+    val institutionalStartDate: LocalDate? = null,
+    val institutionalEndDate: LocalDate? = null,
+    val institutionalMilestone: InstitutionalMilestoneKind? = null,
+)
+
+sealed class WeeklyTimetableEntry {
+    data class ClassSlot(
+        val key: String,
+        val courseId: Long,
+        val courseName: String,
+        val scheduleId: Long?,
+        val overrideId: Long?,
+        val overrideType: ClassOverrideType?,
+        val date: LocalDate,
+        val startTime: LocalTime,
+        val endTime: LocalTime,
+        val location: String?,
+        val note: String?,
+    ) : WeeklyTimetableEntry()
+
+    data class FreeGap(
+        val key: String,
+        val startTime: LocalTime,
+        val endTime: LocalTime,
+        val durationMinutes: Long,
+    ) : WeeklyTimetableEntry()
+}
+
+data class CanceledClassSlot(
+    val overrideId: Long,
+    val courseId: Long,
+    val courseName: String,
+    val scheduleId: Long?,
+    val date: LocalDate,
+    val originalStartTime: LocalTime?,
+    val originalEndTime: LocalTime?,
+    val note: String?,
+)
+
+data class WeeklyTimetableDay(
+    val date: LocalDate,
+    val holidayLabel: String?,
+    val entries: List<WeeklyTimetableEntry>,
+    val canceledClasses: List<CanceledClassSlot>,
 )
 
 data class HomeAgenda(

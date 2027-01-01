@@ -9,7 +9,9 @@ import app.pauta.data.local.entity.AbsenceRecordEntity
 import app.pauta.data.local.entity.AcademicEventEntity
 import app.pauta.data.local.entity.AcademicTermEntity
 import app.pauta.data.local.entity.ClassScheduleEntity
+import app.pauta.data.local.entity.ClassSessionOverrideEntity
 import app.pauta.data.local.entity.CourseOfferingEntity
+import java.time.LocalDate
 import app.pauta.data.local.entity.GradeUnitEntity
 import app.pauta.data.local.entity.IndicatorSnapshotEntity
 import app.pauta.data.local.entity.InstitutionalCalendarMetaEntity
@@ -141,6 +143,39 @@ interface ClassScheduleDao {
 }
 
 @Dao
+interface ClassSessionOverrideDao {
+    @Query("SELECT * FROM class_session_overrides ORDER BY COALESCE(new_date, original_date) ASC, start_time ASC, id ASC")
+    fun observeAll(): Flow<List<ClassSessionOverrideEntity>>
+
+    @Query("SELECT * FROM class_session_overrides ORDER BY id ASC")
+    suspend fun getAll(): List<ClassSessionOverrideEntity>
+
+    @Query("SELECT * FROM class_session_overrides WHERE id = :id LIMIT 1")
+    suspend fun getById(id: Long): ClassSessionOverrideEntity?
+
+    @Query("SELECT * FROM class_session_overrides WHERE schedule_id = :scheduleId AND original_date = :originalDate LIMIT 1")
+    suspend fun getByScheduleAndOriginalDate(scheduleId: Long, originalDate: LocalDate): ClassSessionOverrideEntity?
+
+    @Query("SELECT COUNT(*) FROM class_session_overrides")
+    suspend fun count(): Int
+
+    @Insert(onConflict = OnConflictStrategy.ABORT)
+    suspend fun insert(entity: ClassSessionOverrideEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(entities: List<ClassSessionOverrideEntity>)
+
+    @Update
+    suspend fun update(entity: ClassSessionOverrideEntity)
+
+    @Query("DELETE FROM class_session_overrides WHERE id = :id")
+    suspend fun deleteById(id: Long)
+
+    @Query("DELETE FROM class_session_overrides")
+    suspend fun deleteAll()
+}
+
+@Dao
 interface AbsenceRecordDao {
     @Query("SELECT * FROM absence_records WHERE course_id = :courseId ORDER BY date DESC, id DESC")
     fun observeForCourse(courseId: Long): Flow<List<AbsenceRecordEntity>>
@@ -224,7 +259,13 @@ interface IndicatorSnapshotDao {
     suspend fun count(): Int
 
     @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entity: IndicatorSnapshotEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insertAll(entities: List<IndicatorSnapshotEntity>)
+
+    @Query("DELETE FROM indicator_snapshots WHERE type = :type AND term_code = :termCode AND is_official = 1")
+    suspend fun deleteOfficialByTypeAndTerm(type: app.pauta.domain.model.AcademicIndicatorType, termCode: String)
 
     @Query("DELETE FROM indicator_snapshots")
     suspend fun deleteAll()

@@ -63,6 +63,38 @@ object PautaFormatters {
             "${start.dayOfMonth} ${start.format(monthFullFormatter)} – ${end.dayOfMonth} ${end.format(monthFullFormatter)}"
         }
 
+    /** Ex.: `"11–18 jan."`, `"23 fev. – 2 mar."` ou `"27 dez. 2027 – 11 fev. 2028"`. */
+    fun formatCompactDateRange(start: LocalDate, end: LocalDate?): String {
+        if (end == null || end == start) {
+            return "${start.dayOfMonth} ${formatShortMonthLower(start.monthValue)}"
+        }
+        return when {
+            start.year != end.year ->
+                "${start.dayOfMonth} ${formatShortMonthLower(start.monthValue)} ${start.year} – ${end.dayOfMonth} ${formatShortMonthLower(end.monthValue)} ${end.year}"
+            start.month == end.month ->
+                "${start.dayOfMonth}–${end.dayOfMonth} ${formatShortMonthLower(start.monthValue)}"
+            else ->
+                "${start.dayOfMonth} ${formatShortMonthLower(start.monthValue)} – ${end.dayOfMonth} ${formatShortMonthLower(end.monthValue)}"
+        }
+    }
+
+    /** Ex.: `"11 a 18 de janeiro de 2027"` ou `"27 de dezembro de 2027 a 11 de fevereiro de 2028"`. */
+    fun formatFullDateRange(start: LocalDate, end: LocalDate?): String {
+        val startMonth = start.format(monthFullFormatter)
+        if (end == null || end == start) {
+            return "${start.dayOfMonth} de $startMonth de ${start.year}"
+        }
+        val endMonth = end.format(monthFullFormatter)
+        return when {
+            start.year != end.year ->
+                "${start.dayOfMonth} de $startMonth de ${start.year} a ${end.dayOfMonth} de $endMonth de ${end.year}"
+            start.month == end.month ->
+                "${start.dayOfMonth} a ${end.dayOfMonth} de $startMonth de ${start.year}"
+            else ->
+                "${start.dayOfMonth} de $startMonth a ${end.dayOfMonth} de $endMonth de ${start.year}"
+        }
+    }
+
     /** Ex.: `"30 dez. 2026 · 23:18"` */
     fun formatBackupTimestamp(instant: Instant, zoneId: ZoneId = ZoneId.systemDefault()): String {
         val zdt = instant.atZone(zoneId)

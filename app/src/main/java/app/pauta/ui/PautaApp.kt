@@ -52,6 +52,8 @@ import app.pauta.ui.history.HistoryViewModel
 import app.pauta.ui.history.TermDetailRoute
 import app.pauta.ui.home.HomeRoute
 import app.pauta.ui.home.HomeViewModel
+import app.pauta.ui.importer.ImportDocumentRoute
+import app.pauta.ui.importer.ImportDocumentViewModel
 import app.pauta.ui.motion.LocalPautaMotionPolicy
 import app.pauta.ui.motion.PautaMotionTokens
 import app.pauta.ui.motion.ProvidePautaMotionPolicy
@@ -72,6 +74,7 @@ object PautaRoutes {
     const val COURSE_DETAIL = "course/{courseId}"
     const val PREFERENCES = "preferences"
     const val BACKUP = "preferences/backup"
+    const val IMPORT_DOCUMENT = "preferences/import"
     const val TERM_DETAIL = "history/term/{termId}"
 
     fun courseDetail(courseId: Long) = "course/$courseId"
@@ -240,6 +243,7 @@ private fun PautaNavigationShell() {
                         onAddCourse = { nav.navigate(PautaRoutes.COURSE_NEW) },
                         onOpenPreferences = { nav.navigate(PautaRoutes.PREFERENCES) },
                         onOpenBackup = { nav.navigate(PautaRoutes.BACKUP) },
+                        onOpenImport = { nav.navigate(PautaRoutes.IMPORT_DOCUMENT) },
                         onOpenCalendar = { navigateToTab(PautaTab.CALENDAR) },
                     )
                 }
@@ -301,7 +305,21 @@ private fun PautaNavigationShell() {
                         viewModel = vm,
                         onBack = { nav.popBackStack() },
                         onAddCourse = { nav.navigate(PautaRoutes.COURSE_NEW) },
+                        onOpenImport = { nav.navigate(PautaRoutes.IMPORT_DOCUMENT) },
                         onOpenBackup = { nav.navigate(PautaRoutes.BACKUP) },
+                    )
+                }
+
+                composable(PautaRoutes.IMPORT_DOCUMENT) {
+                    val vm: ImportDocumentViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                    ImportDocumentRoute(
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() },
+                        onAddCourseManually = {
+                            nav.navigate(PautaRoutes.COURSE_NEW) {
+                                popUpTo(PautaRoutes.IMPORT_DOCUMENT) { inclusive = true }
+                            }
+                        },
                     )
                 }
 

@@ -30,6 +30,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.selected
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pauta.R
@@ -48,6 +49,7 @@ fun PreferencesRoute(
     viewModel: PreferencesViewModel,
     onBack: () -> Unit,
     onAddCourse: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -177,6 +179,20 @@ fun PreferencesRoute(
                 )
                 Spacer(modifier = Modifier.height(PautaDimens.Space12))
                 PreferenceActionRow(
+                    iconRes = R.drawable.ic_courses,
+                    title = "Importar documento",
+                    subtitle = "Histórico ou atestado do SIGAA (PDF)",
+                    onClick = onOpenImport,
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(colors.borderSubtle),
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                PreferenceActionRow(
                     iconRes = R.drawable.ic_backup,
                     title = "Backup e restauração",
                     subtitle = "Arquivos locais no dispositivo",
@@ -187,7 +203,10 @@ fun PreferencesRoute(
             Text(
                 text = "pauta · 2.0",
                 style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
-                modifier = Modifier.padding(horizontal = PautaDimens.Space4),
+                textAlign = TextAlign.Center,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(vertical = PautaDimens.Space4),
             )
         }
     }

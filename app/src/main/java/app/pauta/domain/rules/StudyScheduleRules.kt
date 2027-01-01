@@ -4,6 +4,7 @@ import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicTerm
 import app.pauta.domain.model.AgendaItemKind
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.EventStatus
 import app.pauta.domain.model.EventType
@@ -80,24 +81,9 @@ object StudyScheduleRules {
         institutionalEvents: List<InstitutionalCalendarEvent>,
         officialBounds: OfficialTermBounds? = null,
         ignoreEventIds: Set<Long> = emptySet(),
+        classOverrides: List<ClassSessionOverride> = emptyList(),
     ): List<ScheduleConflict> {
         if (dates.isEmpty() || !endTime.isAfter(startTime)) return emptyList()
-
-        val courseById = activeTermCourses.associateBy { it.id }
-        val schedulesByDay = classSchedules
-            .filter { it.courseId in courseById }
-            .groupBy { it.dayOfWeek }
-
-        val suspendedDates = HashSet<LocalDate>()
-        for (inst in institutionalEvents) {
-            if (!inst.suspendsClasses) continue
-            val instEnd = inst.endDate ?: inst.startDate
-            var d = inst.startDate
-            while (!d.isAfter(instEnd)) {
-                suspendedDates.add(d)
-                d = d.plusDays(1)
-            }
-        }
 
         val relevantEvents = events.filter { ev ->
             ev.id !in ignoreEventIds &&
@@ -109,22 +95,27 @@ object StudyScheduleRules {
 
         val conflicts = ArrayList<ScheduleConflict>()
         for (date in dates.distinct().sorted()) {
-            // 1. Aulas regulares (somente dentro do período letivo e sem suspensão oficial).
-            if (date !in suspendedDates && AgendaResolver.isDateWithinTermBounds(date, activeTerm, officialBounds)) {
-                val daySchedules = schedulesByDay[date.dayOfWeek].orEmpty()
-                for (sched in daySchedules) {
-                    if (overlaps(startTime, endTime, sched.startTime, sched.endTime)) {
-                        val course = courseById[sched.courseId]
-                        conflicts.add(
-                            ScheduleConflict(
-                                date = date,
-                                kind = AgendaItemKind.CLASS,
-                                title = course?.name ?: "Aula",
-                                startTime = sched.startTime,
-                                endTime = sched.endTime,
-                            ),
-                        )
-                    }
+            // 1. Aulas efetivas (considera limites letivos, feriados, cancelamentos, remarcações e reposições).
+            val effectiveClasses = AgendaResolver.resolveEffectiveClassesForDate(
+                date = date,
+                activeTermCourses = activeTermCourses,
+                schedules = classSchedules,
+                classOverrides = classOverrides,
+                activeTerm = activeTerm,
+                officialTermBounds = officialBounds,
+                institutionalEvents = institutionalEvents,
+            )
+            for (slot in effectiveClasses) {
+                if (overlaps(startTime, endTime, slot.startTime, slot.endTime)) {
+                    conflicts.add(
+                        ScheduleConflict(
+                            date = date,
+                            kind = AgendaItemKind.CLASS,
+                            title = slot.course.name,
+                            startTime = slot.startTime,
+                            endTime = slot.endTime,
+                        ),
+                    )
                 }
             }
 

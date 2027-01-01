@@ -35,12 +35,14 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pauta.R
 import app.pauta.domain.model.AgendaItemKind
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.DayScheduleItem
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
 import app.pauta.ui.components.PautaSecondaryButton
+import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.capturePautaOrigin
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
@@ -53,6 +55,7 @@ fun HomeRoute(
     onAddCourse: () -> Unit,
     onOpenPreferences: () -> Unit,
     onOpenBackup: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenCalendar: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -83,6 +86,7 @@ fun HomeRoute(
             item {
                 FirstAccessCard(
                     onAddCourse = onAddCourse,
+                    onOpenImport = onOpenImport,
                     onOpenBackup = onOpenBackup,
                     modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
                 )
@@ -167,6 +171,7 @@ fun HomeRoute(
 @Composable
 private fun FirstAccessCard(
     onAddCourse: () -> Unit,
+    onOpenImport: () -> Unit,
     onOpenBackup: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
@@ -184,7 +189,7 @@ private fun FirstAccessCard(
         )
         Spacer(modifier = Modifier.height(PautaDimens.Space12))
         Text(
-            text = "Cadastre suas disciplinas ou restaure um backup local para organizar o período.",
+            text = "Cadastre suas disciplinas, importe um PDF do SIGAA ou restaure um backup local para organizar o período.",
             style = PautaTextStyles.Body16.copy(color = colors.textSecondary),
         )
         Spacer(modifier = Modifier.height(PautaDimens.Space24))
@@ -195,9 +200,16 @@ private fun FirstAccessCard(
         )
         Spacer(modifier = Modifier.height(PautaDimens.Space12))
         PautaSecondaryButton(
+            text = "Importar documento (PDF)",
+            onClick = onOpenImport,
+            modifier = Modifier.fillMaxWidth(),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
+        PautaTextButton(
             text = "Backup e restauração",
             onClick = onOpenBackup,
-            modifier = Modifier.fillMaxWidth(),
+            color = colors.actionAccent,
+            fullWidth = true,
         )
     }
 }
@@ -266,8 +278,14 @@ private fun NextClassCard(
             )
         }
         Spacer(modifier = Modifier.height(PautaDimens.Space16))
+        val nextClassLabel = when (item.classOverrideType) {
+            ClassOverrideType.MODIFIED -> "Próxima aula · alterada"
+            ClassOverrideType.RESCHEDULED -> "Próxima aula · remarcada"
+            ClassOverrideType.MAKEUP -> "Próxima aula · reposição"
+            else -> "Próxima aula"
+        }
         Text(
-            text = "Próxima aula",
+            text = nextClassLabel,
             style = PautaTextStyles.Label14.copy(color = colors.textOnPastel.copy(alpha = 0.8f)),
         )
         Spacer(modifier = Modifier.height(PautaDimens.Space4))
@@ -310,7 +328,12 @@ private fun TodayAgendaRow(
         Modifier
     }
     val kindLabel = when (item.kind) {
-        AgendaItemKind.CLASS -> "Aula"
+        AgendaItemKind.CLASS -> when (item.classOverrideType) {
+            ClassOverrideType.MODIFIED -> "Aula · alterada"
+            ClassOverrideType.RESCHEDULED -> "Aula · remarcada"
+            ClassOverrideType.MAKEUP -> "Aula · reposição"
+            else -> "Aula"
+        }
         AgendaItemKind.STUDY -> "Estudo"
         AgendaItemKind.ASSESSMENT_EXAM -> "Prova"
         AgendaItemKind.ASSESSMENT_WORK -> "Trabalho"

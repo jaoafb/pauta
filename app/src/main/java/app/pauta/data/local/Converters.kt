@@ -2,6 +2,7 @@ package app.pauta.data.local
 
 import androidx.room.TypeConverter
 import app.pauta.domain.model.AcademicIndicatorType
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DataOrigin
 import app.pauta.domain.model.EventStatus
@@ -57,4 +58,8 @@ class Converters {
     @TypeConverter fun fromInstitutionalEventCategory(value: InstitutionalEventCategory?): String? = value?.name
     @TypeConverter fun toInstitutionalEventCategory(value: String?): InstitutionalEventCategory? =
         value?.let(InstitutionalEventCategory::valueOf)
+
+    @TypeConverter fun fromClassOverrideType(value: ClassOverrideType?): String? = value?.name
+    @TypeConverter fun toClassOverrideType(value: String?): ClassOverrideType? =
+        value?.let(ClassOverrideType::valueOf)
 }

@@ -4,7 +4,9 @@ import app.pauta.domain.model.AbsenceRecord
 import app.pauta.domain.model.AcademicEvent
 import app.pauta.domain.model.AcademicIndicatorType
 import app.pauta.domain.model.AcademicTerm
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.ClassSchedule
+import app.pauta.domain.model.ClassSessionOverride
 import app.pauta.domain.model.CourseOffering
 import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DataOrigin
@@ -30,11 +32,23 @@ import java.time.LocalTime
 object PautaBackupFormat {
     const val FORMAT_ID = "pauta-backup"
     const val APP_ID = "app.pauta"
-    const val SCHEMA_VERSION = 2
+    const val SCHEMA_VERSION = 3
 }
 
 @Serializable
 data class BackupCounts(
+    val terms: Int,
+    val courses: Int,
+    val gradeUnits: Int,
+    val schedules: Int,
+    val absences: Int,
+    val events: Int,
+    val indicators: Int,
+    val classOverrides: Int = 0,
+)
+
+@Serializable
+private data class BackupCountsLegacy(
     val terms: Int,
     val courses: Int,
     val gradeUnits: Int,
@@ -99,6 +113,23 @@ data class BackupScheduleDto(
 )
 
 @Serializable
+data class BackupClassOverrideDto(
+    val id: Long,
+    val courseId: Long,
+    val scheduleId: Long? = null,
+    val type: String,
+    val originalDate: String? = null,
+    val newDate: String? = null,
+    val startTime: String? = null,
+    val endTime: String? = null,
+    val location: String? = null,
+    val note: String? = null,
+    val origin: String,
+    val createdAtEpochMs: Long,
+    val updatedAtEpochMs: Long,
+)
+
+@Serializable
 data class BackupAbsenceDto(
     val id: Long,
     val courseId: Long,
@@ -134,7 +165,6 @@ data class BackupEventDto(
     val isRecurrenceException: Boolean = false,
 )
 
-// DTOs legados da versão 1 para preservar verificação exata do SHA-256 em backups antigos.
 @Serializable
 private data class BackupEventDtoV1(
     val id: Long,
@@ -156,30 +186,6 @@ private data class BackupEventDtoV1(
 )
 
 @Serializable
-private data class PautaBackupPayloadV1(
-    val terms: List<BackupTermDto>,
-    val courses: List<BackupCourseDto>,
-    val gradeUnits: List<BackupGradeUnitDto>,
-    val schedules: List<BackupScheduleDto>,
-    val absences: List<BackupAbsenceDto>,
-    val events: List<BackupEventDtoV1>,
-    val indicators: List<BackupIndicatorDto>,
-    val preferences: BackupPreferencesDto,
-)
-
-@Serializable
-private data class PautaBackupEnvelopeV1(
-    val format: String,
-    val appId: String,
-    val schemaVersion: Int,
-    val appVersion: String,
-    val createdAtIso: String,
-    val counts: BackupCounts,
-    val payloadSha256: String,
-    val payload: PautaBackupPayloadV1,
-)
-
-@Serializable
 data class BackupIndicatorDto(
     val id: Long,
     val termCode: String,
@@ -198,6 +204,54 @@ data class BackupPreferencesDto(
 )
 
 @Serializable
+private data class PautaBackupPayloadV1(
+    val terms: List<BackupTermDto>,
+    val courses: List<BackupCourseDto>,
+    val gradeUnits: List<BackupGradeUnitDto>,
+    val schedules: List<BackupScheduleDto>,
+    val absences: List<BackupAbsenceDto>,
+    val events: List<BackupEventDtoV1>,
+    val indicators: List<BackupIndicatorDto>,
+    val preferences: BackupPreferencesDto,
+)
+
+@Serializable
+private data class PautaBackupEnvelopeV1(
+    val format: String,
+    val appId: String,
+    val schemaVersion: Int,
+    val appVersion: String,
+    val createdAtIso: String,
+    val counts: BackupCountsLegacy,
+    val payloadSha256: String,
+    val payload: PautaBackupPayloadV1,
+)
+
+@Serializable
+private data class PautaBackupPayloadV2(
+    val terms: List<BackupTermDto>,
+    val courses: List<BackupCourseDto>,
+    val gradeUnits: List<BackupGradeUnitDto>,
+    val schedules: List<BackupScheduleDto>,
+    val absences: List<BackupAbsenceDto>,
+    val events: List<BackupEventDto>,
+    val indicators: List<BackupIndicatorDto>,
+    val preferences: BackupPreferencesDto,
+)
+
+@Serializable
+private data class PautaBackupEnvelopeV2(
+    val format: String,
+    val appId: String,
+    val schemaVersion: Int,
+    val appVersion: String,
+    val createdAtIso: String,
+    val counts: BackupCountsLegacy,
+    val payloadSha256: String,
+    val payload: PautaBackupPayloadV2,
+)
+
+@Serializable
 data class PautaBackupPayload(
     val terms: List<BackupTermDto>,
     val courses: List<BackupCourseDto>,
@@ -207,6 +261,7 @@ data class PautaBackupPayload(
     val events: List<BackupEventDto>,
     val indicators: List<BackupIndicatorDto>,
     val preferences: BackupPreferencesDto,
+    val classOverrides: List<BackupClassOverrideDto> = emptyList(),
 )
 
 @Serializable
@@ -241,11 +296,12 @@ data class BackupSnapshot(
     val indicators: List<IndicatorSnapshot>,
     val preferences: UserPreferences,
     val createdAt: Instant,
+    val classOverrides: List<ClassSessionOverride> = emptyList(),
     val schemaVersion: Int = PautaBackupFormat.SCHEMA_VERSION,
 )
 
 sealed class BackupError(val userMessage: String) {
-    data object InvalidFormat : BackupError("O arquivo selecionado não é um backup compatível com o pauta.")
+    data object InvalidFormat : BackupError("O arquivo selecionado não é compatível com o formato de backup do app.")
     data object IncompatibleVersion : BackupError("A versão deste backup não é compatível com esta versão do aplicativo.")
     data object CorruptedChecksum : BackupError("A verificação de integridade falhou. O arquivo pode estar corrompido.")
     data object BrokenReferences : BackupError("O arquivo contém referências internas inválidas.")
@@ -378,6 +434,23 @@ object PautaBackupCodec {
                 studySuggestionsEnabled = snapshot.preferences.studySuggestionsEnabled,
                 activeTermId = snapshot.preferences.activeTermId,
             ),
+            classOverrides = snapshot.classOverrides.map {
+                BackupClassOverrideDto(
+                    id = it.id,
+                    courseId = it.courseId,
+                    scheduleId = it.scheduleId,
+                    type = it.type.name,
+                    originalDate = it.originalDate?.toString(),
+                    newDate = it.newDate?.toString(),
+                    startTime = it.startTime?.toString(),
+                    endTime = it.endTime?.toString(),
+                    location = it.location,
+                    note = it.note,
+                    origin = it.origin.name,
+                    createdAtEpochMs = it.createdAt.toEpochMilli(),
+                    updatedAtEpochMs = it.updatedAt.toEpochMilli(),
+                )
+            },
         )
         val payloadHash = Sha256.hex(canonicalJson.encodeToString(payload).toByteArray(Charsets.UTF_8))
         val envelope = PautaBackupEnvelope(
@@ -394,6 +467,7 @@ object PautaBackupCodec {
                 absences = payload.absences.size,
                 events = payload.events.size,
                 indicators = payload.indicators.size,
+                classOverrides = payload.classOverrides.size,
             ),
             payloadSha256 = payloadHash,
             payload = payload,
@@ -418,6 +492,7 @@ object PautaBackupCodec {
         return when (version) {
             1 -> decodeV1(rawJson)
             2 -> decodeV2(rawJson)
+            3 -> decodeV3(rawJson)
             else -> throw BackupException(BackupError.IncompatibleVersion)
         }
     }
@@ -435,7 +510,7 @@ object PautaBackupCodec {
             throw BackupException(BackupError.CorruptedChecksum)
         }
         val p = envelope.payload
-        val upgradedPayload = PautaBackupPayload(
+        val upgraded = PautaBackupPayload(
             terms = p.terms,
             courses = p.courses,
             gradeUnits = p.gradeUnits,
@@ -463,16 +538,67 @@ object PautaBackupCodec {
             },
             indicators = p.indicators,
             preferences = p.preferences,
+            classOverrides = emptyList(),
         )
         return validateAndConvertPayload(
-            p = upgradedPayload,
-            counts = envelope.counts,
+            p = upgraded,
+            counts = BackupCounts(
+                terms = envelope.counts.terms,
+                courses = envelope.counts.courses,
+                gradeUnits = envelope.counts.gradeUnits,
+                schedules = envelope.counts.schedules,
+                absences = envelope.counts.absences,
+                events = envelope.counts.events,
+                indicators = envelope.counts.indicators,
+                classOverrides = 0,
+            ),
             createdAtIso = envelope.createdAtIso,
             schemaVersion = 1,
         )
     }
 
     private fun decodeV2(rawJson: String): BackupSnapshot {
+        val envelope = try {
+            readableJson.decodeFromString<PautaBackupEnvelopeV2>(rawJson)
+        } catch (e: Exception) {
+            throw BackupException(BackupError.InvalidFormat, e)
+        }
+        val computedHash = Sha256.hex(
+            canonicalJson.encodeToString(envelope.payload).toByteArray(Charsets.UTF_8),
+        )
+        if (!computedHash.equals(envelope.payloadSha256, ignoreCase = true)) {
+            throw BackupException(BackupError.CorruptedChecksum)
+        }
+        val p = envelope.payload
+        val upgraded = PautaBackupPayload(
+            terms = p.terms,
+            courses = p.courses,
+            gradeUnits = p.gradeUnits,
+            schedules = p.schedules,
+            absences = p.absences,
+            events = p.events,
+            indicators = p.indicators,
+            preferences = p.preferences,
+            classOverrides = emptyList(),
+        )
+        return validateAndConvertPayload(
+            p = upgraded,
+            counts = BackupCounts(
+                terms = envelope.counts.terms,
+                courses = envelope.counts.courses,
+                gradeUnits = envelope.counts.gradeUnits,
+                schedules = envelope.counts.schedules,
+                absences = envelope.counts.absences,
+                events = envelope.counts.events,
+                indicators = envelope.counts.indicators,
+                classOverrides = 0,
+            ),
+            createdAtIso = envelope.createdAtIso,
+            schemaVersion = 2,
+        )
+    }
+
+    private fun decodeV3(rawJson: String): BackupSnapshot {
         val envelope = try {
             readableJson.decodeFromString<PautaBackupEnvelope>(rawJson)
         } catch (e: Exception) {
@@ -488,7 +614,7 @@ object PautaBackupCodec {
             p = envelope.payload,
             counts = envelope.counts,
             createdAtIso = envelope.createdAtIso,
-            schemaVersion = 2,
+            schemaVersion = 3,
         )
     }
 
@@ -504,17 +630,22 @@ object PautaBackupCodec {
             counts.schedules != p.schedules.size ||
             counts.absences != p.absences.size ||
             counts.events != p.events.size ||
-            counts.indicators != p.indicators.size
+            counts.indicators != p.indicators.size ||
+            counts.classOverrides != p.classOverrides.size
         ) {
             throw BackupException(BackupError.CorruptedChecksum)
         }
         val termIds = p.terms.map { it.id }.toSet()
         val courseIds = p.courses.map { it.id }.toSet()
+        val scheduleIds = p.schedules.map { it.id }.toSet()
         if (p.courses.any { it.termId !in termIds } ||
             p.gradeUnits.any { it.courseId !in courseIds } ||
             p.schedules.any { it.courseId !in courseIds } ||
             p.absences.any { it.courseId !in courseIds } ||
-            p.events.any { it.courseId != null && it.courseId !in courseIds }
+            p.events.any { it.courseId != null && it.courseId !in courseIds } ||
+            p.classOverrides.any {
+                it.courseId !in courseIds || (it.scheduleId != null && it.scheduleId !in scheduleIds)
+            }
         ) {
             throw BackupException(BackupError.BrokenReferences)
         }
@@ -629,6 +760,23 @@ object PautaBackupCodec {
                     lastBackupAt = null,
                 ),
                 createdAt = Instant.parse(createdAtIso),
+                classOverrides = p.classOverrides.map {
+                    ClassSessionOverride(
+                        id = it.id,
+                        courseId = it.courseId,
+                        scheduleId = it.scheduleId,
+                        type = ClassOverrideType.valueOf(it.type),
+                        originalDate = it.originalDate?.let(LocalDate::parse),
+                        newDate = it.newDate?.let(LocalDate::parse),
+                        startTime = it.startTime?.let(LocalTime::parse),
+                        endTime = it.endTime?.let(LocalTime::parse),
+                        location = it.location,
+                        note = it.note,
+                        origin = DataOrigin.valueOf(it.origin),
+                        createdAt = Instant.ofEpochMilli(it.createdAtEpochMs),
+                        updatedAt = Instant.ofEpochMilli(it.updatedAtEpochMs),
+                    )
+                },
                 schemaVersion = schemaVersion,
             )
         } catch (e: BackupException) {

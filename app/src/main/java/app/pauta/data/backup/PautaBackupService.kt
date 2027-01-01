@@ -34,7 +34,7 @@ data class RestoreOutcome(
 )
 
 /**
- * Serviço de backup/restauração local do pauta. 2.0 (adaptado da arquitetura transacional
+ * Serviço de backup/restauração local do pauta 2.0 (adaptado da arquitetura transacional
  * e com journal/rollback do Miolo 1.0.0, sem compartilhamento de arquivos ou formato).
  */
 class PautaBackupService(
@@ -262,6 +262,7 @@ class PautaBackupService(
             indicators = repository.getAllIndicatorSnapshots(),
             preferences = preferencesRepository.getPreferences(),
             createdAt = time.now(),
+            classOverrides = repository.getAllClassOverrides(),
         )
     }
 
@@ -274,6 +275,7 @@ class PautaBackupService(
             absences = snapshot.absences,
             events = snapshot.events,
             indicators = snapshot.indicators,
+            classOverrides = snapshot.classOverrides,
         )
         preferencesRepository.replacePreferences(
             snapshot.preferences.copy(lastBackupAt = preferencesRepository.getPreferences().lastBackupAt),

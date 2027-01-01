@@ -5,6 +5,7 @@ import androidx.room.Entity
 import androidx.room.ForeignKey
 import androidx.room.Index
 import androidx.room.PrimaryKey
+import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.CourseStatus
 import app.pauta.domain.model.DataOrigin
 import app.pauta.domain.model.EventStatus
@@ -110,6 +111,45 @@ data class ClassScheduleEntity(
     @ColumnInfo(name = "end_time") val endTime: LocalTime,
     val location: String?,
     val origin: DataOrigin,
+)
+
+@Entity(
+    tableName = "class_session_overrides",
+    foreignKeys = [
+        ForeignKey(
+            entity = CourseOfferingEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["course_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+        ForeignKey(
+            entity = ClassScheduleEntity::class,
+            parentColumns = ["id"],
+            childColumns = ["schedule_id"],
+            onDelete = ForeignKey.CASCADE,
+        ),
+    ],
+    indices = [
+        Index(value = ["course_id"]),
+        Index(value = ["schedule_id"]),
+        Index(value = ["original_date"]),
+        Index(value = ["new_date"]),
+    ],
+)
+data class ClassSessionOverrideEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    @ColumnInfo(name = "course_id") val courseId: Long,
+    @ColumnInfo(name = "schedule_id") val scheduleId: Long?,
+    val type: ClassOverrideType,
+    @ColumnInfo(name = "original_date") val originalDate: LocalDate?,
+    @ColumnInfo(name = "new_date") val newDate: LocalDate?,
+    @ColumnInfo(name = "start_time") val startTime: LocalTime?,
+    @ColumnInfo(name = "end_time") val endTime: LocalTime?,
+    val location: String?,
+    val note: String?,
+    val origin: DataOrigin,
+    @ColumnInfo(name = "created_at") val createdAt: Instant,
+    @ColumnInfo(name = "updated_at") val updatedAt: Instant,
 )
 
 @Entity(

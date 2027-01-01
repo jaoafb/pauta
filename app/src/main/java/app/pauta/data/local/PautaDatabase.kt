@@ -11,6 +11,7 @@ import app.pauta.data.local.dao.AbsenceRecordDao
 import app.pauta.data.local.dao.AcademicEventDao
 import app.pauta.data.local.dao.AcademicTermDao
 import app.pauta.data.local.dao.ClassScheduleDao
+import app.pauta.data.local.dao.ClassSessionOverrideDao
 import app.pauta.data.local.dao.CourseOfferingDao
 import app.pauta.data.local.dao.GradeUnitDao
 import app.pauta.data.local.dao.IndicatorSnapshotDao
@@ -19,6 +20,7 @@ import app.pauta.data.local.entity.AbsenceRecordEntity
 import app.pauta.data.local.entity.AcademicEventEntity
 import app.pauta.data.local.entity.AcademicTermEntity
 import app.pauta.data.local.entity.ClassScheduleEntity
+import app.pauta.data.local.entity.ClassSessionOverrideEntity
 import app.pauta.data.local.entity.CourseOfferingEntity
 import app.pauta.data.local.entity.GradeUnitEntity
 import app.pauta.data.local.entity.IndicatorSnapshotEntity
@@ -31,13 +33,14 @@ import app.pauta.data.local.entity.InstitutionalEventEntity
         CourseOfferingEntity::class,
         GradeUnitEntity::class,
         ClassScheduleEntity::class,
+        ClassSessionOverrideEntity::class,
         AbsenceRecordEntity::class,
         AcademicEventEntity::class,
         IndicatorSnapshotEntity::class,
         InstitutionalCalendarMetaEntity::class,
         InstitutionalEventEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = true,
 )
 @TypeConverters(Converters::class)
@@ -46,6 +49,7 @@ abstract class PautaDatabase : RoomDatabase() {
     abstract fun courseDao(): CourseOfferingDao
     abstract fun gradeUnitDao(): GradeUnitDao
     abstract fun scheduleDao(): ClassScheduleDao
+    abstract fun classOverrideDao(): ClassSessionOverrideDao
     abstract fun absenceDao(): AbsenceRecordDao
     abstract fun eventDao(): AcademicEventDao
     abstract fun indicatorDao(): IndicatorSnapshotDao
@@ -107,9 +111,51 @@ abstract class PautaDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migração não destrutiva v2 → v3 (Fase 02.1):
+         * - Adiciona `class_session_overrides` para cancelamentos, alterações, remarcações e reposições pontuais.
+         */
+        val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS class_session_overrides (
+                        id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,
+                        course_id INTEGER NOT NULL,
+                        schedule_id INTEGER,
+                        type TEXT NOT NULL,
+                        original_date TEXT,
+                        new_date TEXT,
+                        start_time TEXT,
+                        end_time TEXT,
+                        location TEXT,
+                        note TEXT,
+                        origin TEXT NOT NULL,
+                        created_at INTEGER NOT NULL,
+                        updated_at INTEGER NOT NULL,
+                        FOREIGN KEY(course_id) REFERENCES course_offerings(id) ON UPDATE NO ACTION ON DELETE CASCADE,
+                        FOREIGN KEY(schedule_id) REFERENCES class_schedules(id) ON UPDATE NO ACTION ON DELETE CASCADE
+                    )
+                    """.trimIndent(),
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_class_session_overrides_course_id ON class_session_overrides (course_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_class_session_overrides_schedule_id ON class_session_overrides (schedule_id)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_class_session_overrides_original_date ON class_session_overrides (original_date)",
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS index_class_session_overrides_new_date ON class_session_overrides (new_date)",
+                )
+            }
+        }
+
         fun build(context: Context): PautaDatabase =
             Room.databaseBuilder(context.applicationContext, PautaDatabase::class.java, NAME)
-                .addMigrations(MIGRATION_1_2)
+                .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                 .build()
     }
 }
