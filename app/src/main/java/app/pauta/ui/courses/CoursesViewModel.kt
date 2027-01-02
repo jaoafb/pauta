@@ -61,9 +61,8 @@ class CoursesViewModel(
         preferencesRepository.observePreferences(),
         currentDate,
     ) { data, prefs, today ->
-        val activeTerm = data.terms.firstOrNull { it.id == prefs.activeTermId }
+        val activeTerm = data.terms.firstOrNull { it.id == prefs.activeTermId && it.status == TermStatus.ACTIVE }
             ?: data.terms.firstOrNull { it.status == TermStatus.ACTIVE }
-            ?: data.terms.firstOrNull()
         val termCode = activeTerm?.code ?: TermCodeValidator.suggestedFor(today)
         val filteredCourses = if (activeTerm != null) {
             data.courses.filter { it.termId == activeTerm.id }

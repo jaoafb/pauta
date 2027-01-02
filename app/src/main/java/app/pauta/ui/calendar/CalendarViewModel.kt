@@ -148,9 +148,8 @@ class CalendarViewModel(
         institutionalFlow,
         viewControls,
     ) { data, inst, ctrl ->
-        val activeTerm = data.terms.firstOrNull { it.id == data.prefs.activeTermId }
+        val activeTerm = data.terms.firstOrNull { it.id == data.prefs.activeTermId && it.status == TermStatus.ACTIVE }
             ?: data.terms.firstOrNull { it.status == TermStatus.ACTIVE }
-            ?: data.terms.firstOrNull()
         val activeCourses = if (activeTerm != null) {
             data.courses.filter { it.termId == activeTerm.id }
         } else {

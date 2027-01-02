@@ -87,9 +87,8 @@ class CloseSemesterViewModel(
             val loaded = withContext(Dispatchers.IO) {
                 val terms = repository.getAllTerms()
                 val prefs = preferencesRepository.getPreferences()
-                val activeTerm = terms.firstOrNull { it.id == prefs.activeTermId }
+                val activeTerm = terms.firstOrNull { it.id == prefs.activeTermId && it.status == TermStatus.ACTIVE }
                     ?: terms.firstOrNull { it.status == TermStatus.ACTIVE }
-                    ?: terms.firstOrNull()
                 if (activeTerm == null) {
                     return@withContext CloseSemesterUiState(isLoading = false, term = null)
                 }

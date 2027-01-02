@@ -1113,9 +1113,8 @@ class AcademicService(
     private suspend fun loadConflictContext(): ConflictContext {
         val terms = repository.getAllTerms()
         val prefs = preferencesRepository.getPreferences()
-        val activeTerm = terms.firstOrNull { it.id == prefs.activeTermId }
+        val activeTerm = terms.firstOrNull { it.id == prefs.activeTermId && it.status == TermStatus.ACTIVE }
             ?: terms.firstOrNull { it.status == TermStatus.ACTIVE }
-            ?: terms.firstOrNull()
         val courses = repository.getAllCourses()
         val activeCourses = if (activeTerm != null) {
             courses.filter { it.termId == activeTerm.id }
