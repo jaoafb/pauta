@@ -144,7 +144,9 @@ app/
 - **Conferência revisável:** classifica registros em novos, iguais, divergentes e inválidos; padrão conservador não destrutivo (`Manter registro atual`) com escolha individual por divergência e lista expansível por semestre.
 - **Gravação atômica:** persiste apenas campos legítimos (atestado não inventa notas; histórico não inventa horários nem notas por unidade), preserva dados manuais e o semestre ativo existente, e salva snapshots oficiais de indicadores (`MC`, `MCN`, `IEA`, `IEAN`) quando detectados.
 
-### 5. Histórico
+### 5. Histórico e encerramento de semestre
+- **Encerramento de semestre** (acessível por **Disciplinas** ou **Preferências > Dados**): confere situação final (`Aprovada`, `Reprovada`, `Trancada`, `Dispensada`, `Cancelada`) e nota final de cada disciplina com prévia em tempo real da **Média do semestre** e da **MC projetada**, move o período para o Histórico em transação atômica e opcionalmente abre o próximo semestre (`AAAA.P`) como ativo.
+- **Reabertura segura:** qualquer semestre concluído pode ser reaberto no detalhe do Histórico sem perda de notas ou registros.
 - Seletor de indicadores oficiais (`MC`, `MCN`, `IEA`, `IEAN`).
 - Cálculo local da `MC` a partir de semestres concluídos e snapshot oficial quando disponível.
 - Detalhe por semestre concluído exibindo a **média das notas do semestre** (distinta da `MC`).
@@ -240,7 +242,6 @@ A suíte atual contém **54 testes** (unitários JVM e integração Robolectric/
 
 ## Próximas etapas (roadmap aprovado)
 
-- Encerramento de semestre.
 - Organização inteligente dos estudos.
 - Widgets Android autorais, visualmente compatíveis com miolo e canto.
 - Atalhos rápidos no ícone do aplicativo.

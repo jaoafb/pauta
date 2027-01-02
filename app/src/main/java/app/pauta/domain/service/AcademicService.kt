@@ -23,8 +23,11 @@ import app.pauta.domain.model.UfrnCampus
 import app.pauta.domain.repository.PautaRepository
 import app.pauta.domain.repository.PreferencesRepository
 import app.pauta.domain.repository.TransactionRunner
+import app.pauta.domain.rules.AcademicCalculator
+import app.pauta.domain.rules.CourseClosingDecision
 import app.pauta.domain.rules.GradeParseResult
 import app.pauta.domain.rules.GradeValidator
+import app.pauta.domain.rules.SemesterClosingSummary
 import app.pauta.domain.rules.StudyScheduleRules
 import app.pauta.domain.rules.TermCodeValidator
 import app.pauta.domain.time.TimeProvider
@@ -956,6 +959,145 @@ class AcademicService(
 
     suspend fun updateInstitutionalCampus(campus: UfrnCampus) {
         repository.updateInstitutionalCampus(campus)
+    }
+
+    /**
+     * Encerra atomicamente um semestre letivo:
+     * - Consolida situação e nota final de cada disciplina informada (preservando unidades, faltas, horários e eventos).
+     * - Marca o semestre como `COMPLETED` (passando a compor o Histórico e o cálculo local da MC).
+     * - Opcionalmente abre ou ativa o próximo semestre (`AAAA.P`) e atualiza `activeTermId`.
+     */
+    suspend fun closeSemester(
+        termId: Long,
+        decisions: List<CourseClosingDecision>,
+        openNextTerm: Boolean,
+        nextTermCode: String?,
+    ): SemesterClosingSummary {
+        val cleanNextCode = nextTermCode?.trim()?.takeIf { it.isNotEmpty() }
+        if (openNextTerm) {
+            if (cleanNextCode == null || !TermCodeValidator.isValid(cleanNextCode)) {
+                failValidation("Informe o próximo semestre no formato AAAA.P (ex.: 2027.1).")
+            }
+        }
+        for (decision in decisions) {
+            if (decision.finalStatus == CourseStatus.IN_PROGRESS) {
+                failValidation("Defina a situação final de todas as disciplinas antes de encerrar.")
+            }
+            val grade = decision.finalGrade
+            if (grade != null && (grade < java.math.BigDecimal.ZERO || grade > java.math.BigDecimal("10.0"))) {
+                failValidation("A nota final deve estar entre 0,0 e 10,0.")
+            }
+        }
+
+        val now = time.now()
+        val today = time.today()
+        return transactions.runInTransaction {
+            val term = repository.getTerm(termId) ?: failNotFound("Semestre não encontrado.")
+            if (openNextTerm && cleanNextCode == term.code) {
+                failValidation("O próximo semestre deve ser diferente de ${term.code}.")
+            }
+            val termCourses = repository.getCoursesInTerm(termId)
+            val decisionByCourseId = decisions.associateBy { it.courseId }
+
+            val updatedCourses = mutableListOf<CourseOffering>()
+            for (course in termCourses) {
+                val decision = decisionByCourseId[course.id]
+                val updated = if (decision != null) {
+                    course.copy(
+                        status = decision.finalStatus,
+                        finalGrade = decision.finalGrade,
+                        updatedAt = now,
+                    )
+                } else {
+                    course
+                }
+                repository.updateCourse(updated)
+                updatedCourses.add(updated)
+            }
+
+            val officialClosedBounds = officialTermBoundsLookup(term.code)
+            repository.updateTerm(
+                term.copy(
+                    status = TermStatus.COMPLETED,
+                    startDate = term.startDate ?: officialClosedBounds?.startDate,
+                    endDate = term.endDate ?: officialClosedBounds?.endDate ?: today,
+                    updatedAt = now,
+                ),
+            )
+
+            var openedNextCode: String? = null
+            if (openNextTerm && cleanNextCode != null) {
+                val existingNext = repository.getTermByCode(cleanNextCode)
+                val officialNextBounds = officialTermBoundsLookup(cleanNextCode)
+                val nextId = if (existingNext != null) {
+                    if (existingNext.status != TermStatus.ACTIVE) {
+                        repository.updateTerm(
+                            existingNext.copy(
+                                status = TermStatus.ACTIVE,
+                                startDate = existingNext.startDate ?: officialNextBounds?.startDate,
+                                endDate = existingNext.endDate ?: officialNextBounds?.endDate,
+                                updatedAt = now,
+                            ),
+                        )
+                    }
+                    existingNext.id
+                } else {
+                    repository.insertTerm(
+                        AcademicTerm(
+                            code = cleanNextCode,
+                            startDate = officialNextBounds?.startDate,
+                            endDate = officialNextBounds?.endDate,
+                            status = TermStatus.ACTIVE,
+                            origin = DataOrigin.MANUAL,
+                            createdAt = now,
+                            updatedAt = now,
+                        ),
+                    )
+                }
+                preferencesRepository.setActiveTermId(nextId)
+                openedNextCode = cleanNextCode
+            } else {
+                val remainingActive = repository.getAllTerms()
+                    .firstOrNull { it.id != termId && it.status == TermStatus.ACTIVE }
+                preferencesRepository.setActiveTermId(remainingActive?.id)
+            }
+
+            val allCompletedTermIds = repository.getAllTerms()
+                .filter { it.status == TermStatus.COMPLETED }
+                .map { it.id }
+                .toSet()
+            val allCompletedCourses = repository.getAllCourses().filter { it.termId in allCompletedTermIds }
+
+            val semesterAvg = AcademicCalculator.calculateSemesterAverage(updatedCourses).average
+            val updatedMc = AcademicCalculator.calculateMc(allCompletedCourses)
+
+            SemesterClosingSummary(
+                closedTermCode = term.code,
+                nextTermCode = openedNextCode,
+                approvedCount = updatedCourses.count { it.status == CourseStatus.APPROVED },
+                failedCount = updatedCourses.count { it.status == CourseStatus.FAILED },
+                otherCount = updatedCourses.count { it.status != CourseStatus.APPROVED && it.status != CourseStatus.FAILED },
+                semesterAverage = semesterAvg,
+                updatedMc = updatedMc,
+            )
+        }
+    }
+
+    /**
+     * Reabre um semestre concluído como semestre ativo sem apagar notas finais nem dados.
+     */
+    suspend fun reopenSemester(termId: Long) {
+        val now = time.now()
+        transactions.runInTransaction {
+            val term = repository.getTerm(termId) ?: failNotFound("Semestre não encontrado.")
+            repository.updateTerm(
+                term.copy(
+                    status = TermStatus.ACTIVE,
+                    updatedAt = now,
+                ),
+            )
+            preferencesRepository.setActiveTermId(term.id)
+        }
     }
 
     private data class ConflictContext(

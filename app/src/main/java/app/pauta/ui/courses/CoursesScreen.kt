@@ -37,6 +37,7 @@ import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
 import app.pauta.ui.components.PautaSecondaryButton
+import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.capturePautaOrigin
 import app.pauta.ui.theme.PautaDimens
 import app.pauta.ui.theme.PautaTextStyles
@@ -47,6 +48,7 @@ fun CoursesRoute(
     viewModel: CoursesViewModel,
     onOpenCourse: (Long) -> Unit,
     onAddCourse: () -> Unit,
+    onCloseSemester: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val colors = PautaTheme.colors
@@ -127,6 +129,14 @@ fun CoursesRoute(
                         .fillMaxWidth()
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
                         .padding(top = PautaDimens.Space4),
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space8))
+                PautaTextButton(
+                    text = "Encerrar semestre ${state.activeTermCode}",
+                    onClick = onCloseSemester,
+                    color = colors.actionAccent,
+                    fullWidth = true,
+                    modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
                 )
             }
         }

@@ -47,10 +47,12 @@ import app.pauta.domain.model.AcademicIndicatorType
 import app.pauta.domain.model.CourseStatus
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
+import app.pauta.ui.components.PautaConfirmDialog
 import app.pauta.ui.components.PautaDetailHeader
 import app.pauta.ui.components.PautaModalSheet
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
+import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.LocalPautaMotionPolicy
 import app.pauta.ui.motion.PautaMotionMath
 import app.pauta.ui.motion.PautaMotionTokens
@@ -374,6 +376,7 @@ fun TermDetailRoute(
     val state by viewModel.uiState.collectAsStateWithLifecycle()
     val summary = state.completedTerms.firstOrNull { it.term.id == termId }
     val colors = PautaTheme.colors
+    var showReopenDialog by remember { mutableStateOf(false) }
 
     PautaOriginExpandContainer(
         originKey = "term_$termId",
@@ -392,7 +395,19 @@ fun TermDetailRoute(
                 .fillMaxSize()
                 .background(colors.surfaceBackground),
         ) {
-            PautaDetailHeader(contextLabel = "Histórico", onBack = handleBack)
+            PautaDetailHeader(
+                contextLabel = "Histórico",
+                onBack = handleBack,
+                trailing = if (summary != null) {
+                    {
+                        PautaTextButton(
+                            text = "Reabrir",
+                            onClick = { showReopenDialog = true },
+                            color = colors.actionAccent,
+                        )
+                    }
+                } else null,
+            )
             if (summary == null) {
                 Text(
                     text = "Semestre não encontrado.",
@@ -489,5 +504,18 @@ fun TermDetailRoute(
                 }
             }
         }
+    }
+
+    if (showReopenDialog && summary != null) {
+        PautaConfirmDialog(
+            title = "Reabrir ${summary.term.code}?",
+            message = "O semestre voltará a aparecer como ativo na aba Disciplinas, preservando todas as notas e registros.",
+            confirmLabel = "Reabrir",
+            onConfirm = {
+                showReopenDialog = false
+                viewModel.reopenSemester(summary.term.id, onDone = onBack)
+            },
+            onDismiss = { showReopenDialog = false },
+        )
     }
 }

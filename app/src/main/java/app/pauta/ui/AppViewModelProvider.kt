@@ -8,6 +8,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.pauta.PautaApplication
 import app.pauta.ui.calendar.CalendarViewModel
 import app.pauta.ui.courses.AddCourseViewModel
+import app.pauta.ui.courses.CloseSemesterViewModel
 import app.pauta.ui.courses.CourseDetailViewModel
 import app.pauta.ui.courses.CoursesViewModel
 import app.pauta.ui.history.HistoryViewModel
@@ -56,7 +57,11 @@ object AppViewModelProvider {
         }
         initializer {
             val c = pautaApplication().container
-            HistoryViewModel(c.repository)
+            HistoryViewModel(c.repository, c.academicService)
+        }
+        initializer {
+            val c = pautaApplication().container
+            CloseSemesterViewModel(c.repository, c.preferencesRepository, c.academicService)
         }
         initializer {
             val c = pautaApplication().container

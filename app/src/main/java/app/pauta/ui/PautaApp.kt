@@ -43,6 +43,8 @@ import app.pauta.ui.components.PautaHostInsets
 import app.pauta.ui.components.PautaTab
 import app.pauta.ui.courses.AddCourseRoute
 import app.pauta.ui.courses.AddCourseViewModel
+import app.pauta.ui.courses.CloseSemesterRoute
+import app.pauta.ui.courses.CloseSemesterViewModel
 import app.pauta.ui.courses.CourseDetailRoute
 import app.pauta.ui.courses.CourseDetailViewModel
 import app.pauta.ui.courses.CoursesRoute
@@ -72,6 +74,7 @@ object PautaRoutes {
 
     const val COURSE_NEW = "course/new"
     const val COURSE_DETAIL = "course/{courseId}"
+    const val CLOSE_SEMESTER = "courses/close-semester"
     const val PREFERENCES = "preferences"
     const val BACKUP = "preferences/backup"
     const val IMPORT_DOCUMENT = "preferences/import"
@@ -254,6 +257,16 @@ private fun PautaNavigationShell() {
                         viewModel = vm,
                         onOpenCourse = { nav.navigate(PautaRoutes.courseDetail(it)) },
                         onAddCourse = { nav.navigate(PautaRoutes.COURSE_NEW) },
+                        onCloseSemester = { nav.navigate(PautaRoutes.CLOSE_SEMESTER) },
+                    )
+                }
+
+                composable(PautaRoutes.CLOSE_SEMESTER) {
+                    val vm: CloseSemesterViewModel = viewModel(factory = AppViewModelProvider.Factory)
+                    CloseSemesterRoute(
+                        viewModel = vm,
+                        onBack = { nav.popBackStack() },
+                        onFinished = { nav.popBackStack() },
                     )
                 }
 
@@ -306,6 +319,7 @@ private fun PautaNavigationShell() {
                         onBack = { nav.popBackStack() },
                         onAddCourse = { nav.navigate(PautaRoutes.COURSE_NEW) },
                         onOpenImport = { nav.navigate(PautaRoutes.IMPORT_DOCUMENT) },
+                        onCloseSemester = { nav.navigate(PautaRoutes.CLOSE_SEMESTER) },
                         onOpenBackup = { nav.navigate(PautaRoutes.BACKUP) },
                     )
                 }

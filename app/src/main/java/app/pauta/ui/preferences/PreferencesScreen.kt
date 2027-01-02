@@ -50,6 +50,7 @@ fun PreferencesRoute(
     onBack: () -> Unit,
     onAddCourse: () -> Unit,
     onOpenImport: () -> Unit,
+    onCloseSemester: () -> Unit,
     onOpenBackup: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -183,6 +184,20 @@ fun PreferencesRoute(
                     title = "Importar documento",
                     subtitle = "Histórico ou atestado do SIGAA (PDF)",
                     onClick = onOpenImport,
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(1.dp)
+                        .background(colors.borderSubtle),
+                )
+                Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                PreferenceActionRow(
+                    iconRes = R.drawable.ic_history,
+                    title = "Encerrar semestre",
+                    subtitle = "Consolidar notas e abrir próximo período",
+                    onClick = onCloseSemester,
                 )
                 Spacer(modifier = Modifier.height(PautaDimens.Space12))
                 Box(
