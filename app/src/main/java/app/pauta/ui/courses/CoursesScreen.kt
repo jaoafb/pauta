@@ -1,17 +1,17 @@
 package app.pauta.ui.courses
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
@@ -28,14 +28,16 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.pauta.R
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
+import app.pauta.ui.components.PautaFichaCard
+import app.pauta.ui.components.PautaFichasMark
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
+import app.pauta.ui.components.PautaRuleDivider
 import app.pauta.ui.components.PautaSecondaryButton
 import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.capturePautaOrigin
@@ -85,14 +87,20 @@ fun CoursesRoute(
 
         if (state.courses.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .clip(RoundedCornerShape(PautaDimens.Radius28))
-                        .background(colors.surfaceElevated)
-                        .padding(PautaDimens.Space24),
+                PautaFichaCard(
+                    modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                    containerColor = colors.surfaceElevated,
+                    cornerRadius = PautaDimens.Radius28,
+                    contentPadding = PaddingValues(PautaDimens.Space24),
+                    tabLabel = state.activeTermCode,
                 ) {
+                    PautaFichasMark(
+                        size = 34.dp,
+                        cardColor = colors.textPrimary,
+                        tabColor = colors.navSelection,
+                        gapColor = colors.surfaceElevated,
+                    )
+                    Spacer(modifier = Modifier.height(PautaDimens.Space12))
                     Text(
                         text = "Nenhuma disciplina ainda",
                         style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
@@ -102,7 +110,9 @@ fun CoursesRoute(
                         text = "Adicione suas matérias de ${state.activeTermCode} para acompanhar notas, faltas e avaliações.",
                         style = PautaTextStyles.Body16.copy(color = colors.textSecondary),
                     )
-                    Spacer(modifier = Modifier.height(PautaDimens.Space24))
+                    Spacer(modifier = Modifier.height(PautaDimens.Space16))
+                    PautaRuleDivider()
+                    Spacer(modifier = Modifier.height(PautaDimens.Space16))
                     PautaPrimaryButton(
                         text = "+ Nova disciplina",
                         onClick = onAddCourse,
@@ -167,16 +177,25 @@ private fun CourseCard(
         model.attendance.isExceeded -> "Excedido (${model.attendance.exceededHours}h)"
         else -> "${model.attendance.remainingHours} de ${model.attendance.limitHours}"
     }
+    val attendanceFraction: Float? = if (model.attendance.isLimitKnown && (model.attendance.limitHours ?: 0) > 0) {
+        val limit = model.attendance.limitHours!!.toFloat()
+        (model.attendance.registeredHours.toFloat() / limit).coerceIn(0f, 1f)
+    } else {
+        null
+    }
+    val attendanceWarning = model.attendance.isExceeded || (attendanceFraction != null && attendanceFraction >= 0.75f)
     val attendanceColor = if (model.attendance.isExceeded) colors.feedbackError else colors.textPrimary
 
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .heightIn(min = PautaDimens.CourseCardMinHeight)
-            .clip(RoundedCornerShape(PautaDimens.Radius24))
-            .background(colors.surfaceElevated)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(PautaDimens.Space16),
+    val fichaTabLabel = model.course.code?.takeIf { it.isNotBlank() }
+        ?: model.course.workloadHours?.let { "${it}h" }
+
+    PautaFichaCard(
+        modifier = modifier,
+        containerColor = colors.surfaceElevated,
+        cornerRadius = PautaDimens.Radius24,
+        contentPadding = PaddingValues(PautaDimens.Space16),
+        tabLabel = fichaTabLabel,
+        onClick = onClick,
     ) {
         Row(
             verticalAlignment = Alignment.Top,
@@ -203,7 +222,9 @@ private fun CourseCard(
                     .size(24.dp),
             )
         }
-        Spacer(modifier = Modifier.height(PautaDimens.Space16))
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
+        PautaRuleDivider()
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
         // Regra de adaptação: empilha indicadores se fonte ampliada ou largura estreita.
         val displayAverage = model.gradeSummary.partialAverage ?: model.course.finalGrade
         val averageLabel = if (model.gradeSummary.partialAverage == null && model.course.finalGrade != null) {
@@ -214,34 +235,35 @@ private fun CourseCard(
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val shouldStack = fontScale > 1.35f || maxWidth < 260.dp
             if (shouldStack) {
-                Column(verticalArrangement = Arrangement.spacedBy(PautaDimens.Space8)) {
-                    MetricBlock(
+                Column(verticalArrangement = Arrangement.spacedBy(PautaDimens.Space12)) {
+                    GradeMetricBlock(
                         label = averageLabel,
                         value = PautaFormatters.formatGrade(displayAverage),
-                        valueColor = colors.textPrimary,
                     )
-                    MetricBlock(
-                        label = "Faltas restantes",
+                    AttendanceMetricBlock(
                         value = attendanceText,
                         valueColor = attendanceColor,
+                        usedFraction = attendanceFraction,
+                        isWarning = attendanceWarning,
                     )
                 }
             } else {
                 Row(
+                    verticalAlignment = Alignment.Bottom,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth(),
                 ) {
-                    MetricBlock(
+                    GradeMetricBlock(
                         label = averageLabel,
                         value = PautaFormatters.formatGrade(displayAverage),
-                        valueColor = colors.textPrimary,
-                        modifier = Modifier.weight(1f),
+                        modifier = Modifier.weight(0.9f),
                     )
-                    MetricBlock(
-                        label = "Faltas restantes",
+                    AttendanceMetricBlock(
                         value = attendanceText,
                         valueColor = attendanceColor,
-                        modifier = Modifier.weight(1f),
+                        usedFraction = attendanceFraction,
+                        isWarning = attendanceWarning,
+                        modifier = Modifier.weight(1.1f),
                     )
                 }
             }
@@ -250,10 +272,9 @@ private fun CourseCard(
 }
 
 @Composable
-private fun MetricBlock(
+private fun GradeMetricBlock(
     label: String,
     value: String,
-    valueColor: androidx.compose.ui.graphics.Color,
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
@@ -264,7 +285,48 @@ private fun MetricBlock(
         )
         Text(
             text = value,
+            style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
+        )
+    }
+}
+
+@Composable
+private fun AttendanceMetricBlock(
+    value: String,
+    valueColor: androidx.compose.ui.graphics.Color,
+    usedFraction: Float?,
+    isWarning: Boolean,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    Column(modifier = modifier) {
+        Text(
+            text = "Faltas restantes",
+            style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
+        )
+        Text(
+            text = value,
             style = PautaTextStyles.Label16.copy(color = valueColor),
         )
+        if (usedFraction != null) {
+            Spacer(modifier = Modifier.height(6.dp))
+            Box(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(4.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(colors.borderSubtle.copy(alpha = 0.55f)),
+            ) {
+                if (usedFraction > 0f) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxHeight()
+                            .fillMaxWidth(usedFraction)
+                            .clip(RoundedCornerShape(2.dp))
+                            .background(if (isWarning) colors.feedbackError else colors.actionAccent),
+                    )
+                }
+            }
+        }
     }
 }

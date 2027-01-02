@@ -2,6 +2,7 @@ package app.pauta.ui.history
 
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -49,9 +50,12 @@ import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaConfirmDialog
 import app.pauta.ui.components.PautaDetailHeader
+import app.pauta.ui.components.PautaFichaCard
+import app.pauta.ui.components.PautaFichasMark
 import app.pauta.ui.components.PautaModalSheet
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
+import app.pauta.ui.components.PautaRuleDivider
 import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.LocalPautaMotionPolicy
 import app.pauta.ui.motion.PautaMotionMath
@@ -131,15 +135,19 @@ fun HistoryRoute(
             Spacer(modifier = Modifier.height(PautaDimens.Space24))
         }
 
-        // Cartão de indicador acadêmico com seletor MC/MCN/IEA/IEAN
+        // Cartão de indicador acadêmico com seletor MC/MCN/IEA/IEAN em formato Ficha
         item {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                    .clip(RoundedCornerShape(PautaDimens.Radius28))
-                    .background(colors.surfaceElevated)
-                    .padding(PautaDimens.Space24),
+            val indicatorTab = when {
+                overview?.currentValue != null && overview.isOfficial -> "Oficial · UFRN"
+                overview?.currentValue != null -> "Cálculo local"
+                else -> state.selectedIndicator.code
+            }
+            PautaFichaCard(
+                modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                containerColor = colors.surfaceElevated,
+                cornerRadius = PautaDimens.Radius28,
+                contentPadding = PaddingValues(PautaDimens.Space24),
+                tabLabel = indicatorTab,
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -190,6 +198,8 @@ fun HistoryRoute(
                     style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
                 )
                 if (overview != null && overview.points.isNotEmpty() && state.selectedIndicator == AcademicIndicatorType.MC) {
+                    Spacer(modifier = Modifier.height(PautaDimens.Space16))
+                    PautaRuleDivider()
                     Spacer(modifier = Modifier.height(PautaDimens.Space16))
                     Text(
                         text = "Evolução (${overview.type.code}) · escala de 0 a 10",
@@ -257,14 +267,19 @@ fun HistoryRoute(
 
         if (state.completedTerms.isEmpty()) {
             item {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
-                        .clip(RoundedCornerShape(PautaDimens.Radius24))
-                        .background(colors.surfaceElevated)
-                        .padding(PautaDimens.Space24),
+                PautaFichaCard(
+                    modifier = Modifier.padding(horizontal = PautaDimens.ScreenHorizontalPadding),
+                    containerColor = colors.surfaceElevated,
+                    cornerRadius = PautaDimens.Radius24,
+                    contentPadding = PaddingValues(PautaDimens.Space24),
                 ) {
+                    PautaFichasMark(
+                        size = 30.dp,
+                        cardColor = colors.textPrimary,
+                        tabColor = colors.navSelection,
+                        gapColor = colors.surfaceElevated,
+                    )
+                    Spacer(modifier = Modifier.height(PautaDimens.Space12))
                     Text(
                         text = "Nenhum semestre concluído registrado",
                         style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
@@ -288,6 +303,7 @@ fun HistoryRoute(
                         .capturePautaOrigin("term_${item.term.id}")
                         .clip(RoundedCornerShape(PautaDimens.Radius24))
                         .background(colors.surfaceElevated)
+                        .border(1.dp, colors.borderSubtle.copy(alpha = 0.55f), RoundedCornerShape(PautaDimens.Radius24))
                         .clickable(role = Role.Button) { onOpenTerm(item.term.id) }
                         .padding(PautaDimens.Space24),
                 ) {
@@ -304,7 +320,7 @@ fun HistoryRoute(
                     Column(horizontalAlignment = Alignment.End) {
                         Text(
                             text = PautaFormatters.formatIndicator(item.average.average),
-                            style = PautaTextStyles.Label16.copy(color = colors.textPrimary),
+                            style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
                         )
                         Text(
                             text = "Média do semestre",

@@ -1,7 +1,9 @@
 package app.pauta.ui.components
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -10,10 +12,12 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.semantics.heading
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextOverflow
@@ -54,14 +58,36 @@ fun PautaRootHeader(
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "pauta",
-                    style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
-                )
-                Text(
-                    text = contextLabel,
-                    style = PautaTextStyles.Body14.copy(color = colors.textSecondary),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8),
+                ) {
+                    PautaFichasMark(
+                        size = 20.dp,
+                        cardColor = colors.textPrimary,
+                        tabColor = colors.navSelection,
+                        gapColor = colors.surfaceBackground,
+                    )
+                    Text(
+                        text = "pauta",
+                        style = PautaTextStyles.TitleCard24.copy(color = colors.textPrimary),
+                    )
+                }
+                Spacer(modifier = Modifier.height(6.dp))
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(colors.surfaceElevated)
+                        .border(0.75.dp, colors.borderSubtle.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .padding(horizontal = 10.dp, vertical = 3.dp),
+                ) {
+                    Text(
+                        text = contextLabel,
+                        style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
             }
             if (topTrailing != null) {
                 topTrailing()

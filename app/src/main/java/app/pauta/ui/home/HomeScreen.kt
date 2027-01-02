@@ -39,8 +39,11 @@ import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.DayScheduleItem
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
+import app.pauta.ui.components.PautaFichaCard
+import app.pauta.ui.components.PautaFichasMark
 import app.pauta.ui.components.PautaPrimaryButton
 import app.pauta.ui.components.PautaRootHeader
+import app.pauta.ui.components.PautaRuleDivider
 import app.pauta.ui.components.PautaSecondaryButton
 import app.pauta.ui.components.PautaTextButton
 import app.pauta.ui.motion.capturePautaOrigin
@@ -176,13 +179,20 @@ private fun FirstAccessCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PautaDimens.Radius28))
-            .background(colors.surfaceElevated)
-            .padding(PautaDimens.Space24),
+    PautaFichaCard(
+        modifier = modifier,
+        containerColor = colors.surfaceElevated,
+        cornerRadius = PautaDimens.Radius28,
+        contentPadding = PaddingValues(PautaDimens.Space24),
+        tabLabel = "Início",
     ) {
+        PautaFichasMark(
+            size = 34.dp,
+            cardColor = colors.textPrimary,
+            tabColor = colors.navSelection,
+            gapColor = colors.surfaceElevated,
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
         Text(
             text = "Comece seu\nsemestre",
             style = PautaTextStyles.TitleSection28.copy(color = colors.textPrimary),
@@ -192,7 +202,9 @@ private fun FirstAccessCard(
             text = "Cadastre suas disciplinas, importe um PDF do SIGAA ou restaure um backup local para organizar o período.",
             style = PautaTextStyles.Body16.copy(color = colors.textSecondary),
         )
-        Spacer(modifier = Modifier.height(PautaDimens.Space24))
+        Spacer(modifier = Modifier.height(PautaDimens.Space16))
+        PautaRuleDivider()
+        Spacer(modifier = Modifier.height(PautaDimens.Space16))
         PautaPrimaryButton(
             text = "Cadastrar disciplina",
             onClick = onAddCourse,
@@ -217,13 +229,20 @@ private fun FirstAccessCard(
 @Composable
 private fun FreeDayCard(modifier: Modifier = Modifier) {
     val colors = PautaTheme.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PautaDimens.Radius28))
-            .background(colors.surfaceElevated)
-            .padding(PautaDimens.Space24),
+    PautaFichaCard(
+        modifier = modifier,
+        containerColor = colors.surfaceElevated,
+        cornerRadius = PautaDimens.Radius28,
+        contentPadding = PaddingValues(PautaDimens.Space24),
+        tabLabel = "Agenda livre",
     ) {
+        PautaFichasMark(
+            size = 32.dp,
+            cardColor = colors.textPrimary,
+            tabColor = colors.navSelection,
+            gapColor = colors.surfaceElevated,
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
         Text(
             text = "Seu dia está livre",
             style = PautaTextStyles.TitleSection28.copy(color = colors.textPrimary),
@@ -247,13 +266,30 @@ private fun NextClassCard(
     modifier: Modifier = Modifier,
 ) {
     val colors = PautaTheme.colors
-    Column(
-        modifier = modifier
-            .fillMaxWidth()
-            .clip(RoundedCornerShape(PautaDimens.Radius28))
-            .background(colors.highlightPeach)
-            .clickable(role = Role.Button, onClick = onClick)
-            .padding(PautaDimens.Space24),
+    val timeRange = buildString {
+        item.startTime?.let { append(PautaFormatters.formatTime(it)) }
+        item.endTime?.let {
+            append("–")
+            append(PautaFormatters.formatTime(it))
+        }
+    }.ifBlank { "Hoje" }
+    val nextClassLabel = when (item.classOverrideType) {
+        ClassOverrideType.MODIFIED -> "Próxima aula · alterada"
+        ClassOverrideType.RESCHEDULED -> "Próxima aula · remarcada"
+        ClassOverrideType.MAKEUP -> "Próxima aula · reposição"
+        else -> "Próxima aula"
+    }
+
+    PautaFichaCard(
+        modifier = modifier,
+        containerColor = colors.highlightPeach,
+        borderColor = colors.textOnPastel.copy(alpha = 0.12f),
+        cornerRadius = PautaDimens.Radius28,
+        contentPadding = PaddingValues(PautaDimens.Space24),
+        tabLabel = timeRange,
+        tabContainerColor = colors.navBackground,
+        tabContentColor = colors.navContent,
+        onClick = onClick,
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -262,38 +298,22 @@ private fun NextClassCard(
             Icon(
                 painter = painterResource(R.drawable.ic_schedule),
                 contentDescription = null,
-                tint = colors.textOnPastel,
-                modifier = Modifier.size(20.dp),
+                tint = colors.textOnPastel.copy(alpha = 0.85f),
+                modifier = Modifier.size(18.dp),
             )
-            val timeRange = buildString {
-                item.startTime?.let { append(PautaFormatters.formatTime(it)) }
-                item.endTime?.let {
-                    append(" até ")
-                    append(PautaFormatters.formatTime(it))
-                }
-            }
             Text(
-                text = timeRange.ifBlank { "Hoje" },
-                style = PautaTextStyles.Label16.copy(color = colors.textOnPastel),
+                text = nextClassLabel,
+                style = PautaTextStyles.Label14.copy(color = colors.textOnPastel.copy(alpha = 0.85f)),
             )
         }
-        Spacer(modifier = Modifier.height(PautaDimens.Space16))
-        val nextClassLabel = when (item.classOverrideType) {
-            ClassOverrideType.MODIFIED -> "Próxima aula · alterada"
-            ClassOverrideType.RESCHEDULED -> "Próxima aula · remarcada"
-            ClassOverrideType.MAKEUP -> "Próxima aula · reposição"
-            else -> "Próxima aula"
-        }
-        Text(
-            text = nextClassLabel,
-            style = PautaTextStyles.Label14.copy(color = colors.textOnPastel.copy(alpha = 0.8f)),
-        )
-        Spacer(modifier = Modifier.height(PautaDimens.Space4))
+        Spacer(modifier = Modifier.height(PautaDimens.Space8))
         Text(
             text = item.title,
             style = PautaTextStyles.TitleSection28.copy(color = colors.textOnPastel),
         )
         if (!item.location.isNullOrBlank()) {
+            Spacer(modifier = Modifier.height(PautaDimens.Space12))
+            PautaRuleDivider(color = colors.textOnPastel.copy(alpha = 0.14f))
             Spacer(modifier = Modifier.height(PautaDimens.Space12))
             Text(
                 text = item.location,

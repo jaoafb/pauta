@@ -330,6 +330,7 @@ fun CalendarRoute(
                         .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
                         .clip(RoundedCornerShape(PautaDimens.Radius20))
                         .background(colors.surfaceElevated)
+                        .border(0.75.dp, colors.borderSubtle.copy(alpha = 0.6f), RoundedCornerShape(PautaDimens.Radius20))
                         .padding(4.dp)
                         .onSizeChanged { segmentWidthPx = it.width.toFloat() },
                 ) {
@@ -1370,6 +1371,7 @@ private fun WeeklyTimetableDaySection(
                                 .padding(bottom = PautaDimens.Space8)
                                 .clip(RoundedCornerShape(PautaDimens.Radius18))
                                 .background(colors.categoryClass)
+                                .border(0.75.dp, colors.borderSubtle.copy(alpha = 0.5f), RoundedCornerShape(PautaDimens.Radius18))
                                 .clickable(role = Role.Button) { onSlotClick(entry) }
                                 .padding(horizontal = PautaDimens.Space16, vertical = PautaDimens.Space12),
                         ) {
