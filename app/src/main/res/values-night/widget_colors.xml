@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="pauta_widget_bg">#14292F</color>
+    <color name="pauta_widget_surface">#263D41</color>
+    <color name="pauta_widget_border">#4B6567</color>
+    <color name="pauta_widget_text_primary">#F4F3E9</color>
+    <color name="pauta_widget_text_secondary">#BBCDC9</color>
+    <color name="pauta_widget_tab_bg">#A8CDBE</color>
+    <color name="pauta_widget_tab_text">#173134</color>
+    <color name="pauta_widget_peach">#F0C7A8</color>
+    <color name="pauta_widget_on_pastel">#173134</color>
+</resources>

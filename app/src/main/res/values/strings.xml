@@ -1,4 +1,14 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">pauta</string>
+    <string name="widget_next_class_label">pauta · Próxima aula</string>
+    <string name="widget_next_class_description">Mostra a próxima aula do dia com horário e sala.</string>
+    <string name="widget_upcoming_label">pauta · Em breve</string>
+    <string name="widget_upcoming_description">Mostra próximas avaliações e marcos da UFRN.</string>
+    <string name="shortcut_calendar_short">Calendário</string>
+    <string name="shortcut_calendar_long">Abrir Calendário</string>
+    <string name="shortcut_new_course_short">Nova disciplina</string>
+    <string name="shortcut_new_course_long">Cadastrar disciplina</string>
+    <string name="shortcut_import_short">Importar PDF</string>
+    <string name="shortcut_import_long">Importar documento do SIGAA</string>
 </resources>

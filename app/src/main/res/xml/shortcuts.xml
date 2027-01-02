@@ -1,0 +1,38 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:shortcutId="open_calendar"
+        android:enabled="true"
+        android:icon="@drawable/ic_calendar"
+        android:shortcutShortLabel="@string/shortcut_calendar_short"
+        android:shortcutLongLabel="@string/shortcut_calendar_long">
+        <intent
+            android:action="app.pauta.ACTION_OPEN_CALENDAR"
+            android:targetPackage="app.pauta"
+            android:targetClass="app.pauta.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="new_course"
+        android:enabled="true"
+        android:icon="@drawable/ic_add"
+        android:shortcutShortLabel="@string/shortcut_new_course_short"
+        android:shortcutLongLabel="@string/shortcut_new_course_long">
+        <intent
+            android:action="app.pauta.ACTION_NEW_COURSE"
+            android:targetPackage="app.pauta"
+            android:targetClass="app.pauta.MainActivity" />
+    </shortcut>
+
+    <shortcut
+        android:shortcutId="import_pdf"
+        android:enabled="true"
+        android:icon="@drawable/ic_courses"
+        android:shortcutShortLabel="@string/shortcut_import_short"
+        android:shortcutLongLabel="@string/shortcut_import_long">
+        <intent
+            android:action="app.pauta.ACTION_IMPORT_PDF"
+            android:targetPackage="app.pauta"
+            android:targetClass="app.pauta.MainActivity" />
+    </shortcut>
+</shortcuts>

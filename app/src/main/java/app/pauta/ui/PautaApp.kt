@@ -14,10 +14,13 @@ import androidx.compose.foundation.layout.navigationBars
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -32,7 +35,9 @@ import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import app.pauta.PautaApplication
+import app.pauta.PautaLaunchCommand
 import app.pauta.domain.model.ThemeMode
+import app.pauta.ui.widget.PautaWidgetActions
 import app.pauta.domain.model.UserPreferences
 import app.pauta.ui.calendar.CalendarRoute
 import app.pauta.ui.calendar.CalendarViewModel
@@ -88,7 +93,9 @@ private fun tabIndexOf(route: String?): Int? =
     PautaTab.entries.firstOrNull { it.route == route }?.ordinal
 
 @Composable
-fun PautaApp() {
+fun PautaApp(
+    launchCommands: StateFlow<PautaLaunchCommand?> = remember { MutableStateFlow(null) },
+) {
     val app = LocalContext.current.applicationContext as PautaApplication
     val prefsFlow = remember(app) { app.container.preferencesRepository.observePreferences() }
     val prefs by prefsFlow.collectAsStateWithLifecycle(initialValue = UserPreferences(themeMode = ThemeMode.SYSTEM))
@@ -99,7 +106,7 @@ fun PautaApp() {
         ProvidePautaOriginBounds {
             CompositionLocalProvider(LocalPautaBottomBarPadding provides reservedBottomBarPadding) {
                 PautaTheme(themeMode = prefs.themeMode) {
-                    PautaNavigationShell()
+                    PautaNavigationShell(launchCommands = launchCommands)
                 }
             }
         }
@@ -111,7 +118,9 @@ fun PautaApp() {
  * para que a troca de abas nunca recomponha a raiz inteira do aplicativo.
  */
 @Composable
-private fun PautaNavigationShell() {
+private fun PautaNavigationShell(
+    launchCommands: StateFlow<PautaLaunchCommand?>,
+) {
     val nav = rememberNavController()
     val backStackEntry by nav.currentBackStackEntryAsState()
     val currentRoute = backStackEntry?.destination?.route
@@ -140,6 +149,19 @@ private fun PautaNavigationShell() {
                         restoreState = true
                     }
                 }
+            }
+        }
+    }
+
+    val pendingCommand by launchCommands.collectAsStateWithLifecycle()
+    LaunchedEffect(pendingCommand?.seq) {
+        val cmd = pendingCommand ?: return@LaunchedEffect
+        when (cmd.action) {
+            PautaWidgetActions.ACTION_OPEN_CALENDAR -> navigateToTab(PautaTab.CALENDAR)
+            PautaWidgetActions.ACTION_NEW_COURSE -> nav.navigate(PautaRoutes.COURSE_NEW) { launchSingleTop = true }
+            PautaWidgetActions.ACTION_IMPORT_PDF -> nav.navigate(PautaRoutes.IMPORT_DOCUMENT) { launchSingleTop = true }
+            PautaWidgetActions.ACTION_OPEN_COURSE -> cmd.courseId?.let {
+                nav.navigate(PautaRoutes.courseDetail(it)) { launchSingleTop = true }
             }
         }
     }
