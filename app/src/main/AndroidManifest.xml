@@ -1,7 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
-    <!-- pauta 2.0 é offline-first estrito: sem permissão INTERNET, CAMERA ou NOTIFICATIONS. -->
+    <!-- pauta é offline-first estrito: sem permissão INTERNET ou CAMERA.
+         POST_NOTIFICATIONS é estritamente opt-in, solicitada apenas se o usuário ativar lembretes locais. -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <application
         android:name=".PautaApplication"
@@ -49,6 +51,10 @@
                 android:name="android.appwidget.provider"
                 android:resource="@xml/widget_pauta_upcoming_info" />
         </receiver>
+
+        <receiver
+            android:name=".data.reminders.PautaReminderReceiver"
+            android:exported="false" />
     </application>
 
 </manifest>

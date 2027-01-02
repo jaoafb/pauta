@@ -6,6 +6,7 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.core.splashscreen.SplashScreen.Companion.installSplashScreen
+import app.pauta.data.reminders.PautaReminderScheduler
 import app.pauta.ui.PautaApp
 import app.pauta.ui.motion.installPautaSplashExit
 import app.pauta.ui.widget.PautaWidgetActions
@@ -48,6 +49,7 @@ class MainActivity : ComponentActivity() {
     override fun onStop() {
         super.onStop()
         PautaWidgetUpdater.updateAll(this)
+        PautaReminderScheduler.sync(this)
     }
 
     private fun dispatchLaunchIntent(intent: Intent?) {

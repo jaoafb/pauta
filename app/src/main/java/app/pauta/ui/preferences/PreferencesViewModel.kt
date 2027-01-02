@@ -56,6 +56,22 @@ class PreferencesViewModel(
         viewModelScope.launch { preferencesRepository.setStudySuggestionsEnabled(enabled) }
     }
 
+    fun setReminderFlags(
+        beforeClass: Boolean? = null,
+        beforeEvaluation: Boolean? = null,
+        institutionalMilestones: Boolean? = null,
+        sundayDigest: Boolean? = null,
+    ) {
+        viewModelScope.launch {
+            preferencesRepository.setReminderFlags(
+                beforeClass = beforeClass,
+                beforeEvaluation = beforeEvaluation,
+                institutionalMilestones = institutionalMilestones,
+                sundayDigest = sundayDigest,
+            )
+        }
+    }
+
     fun exportBackup(uri: Uri) {
         backupState.value = BackupOperationState.Working
         viewModelScope.launch {

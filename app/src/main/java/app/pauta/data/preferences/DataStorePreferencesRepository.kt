@@ -53,6 +53,20 @@ class DataStorePreferencesRepository(
         dataStore.edit { prefs -> prefs[LAST_BACKUP_AT] = exportedAt.toEpochMilli() }
     }
 
+    override suspend fun setReminderFlags(
+        beforeClass: Boolean?,
+        beforeEvaluation: Boolean?,
+        institutionalMilestones: Boolean?,
+        sundayDigest: Boolean?,
+    ) {
+        dataStore.edit { prefs ->
+            beforeClass?.let { prefs[REMIND_BEFORE_CLASS] = it }
+            beforeEvaluation?.let { prefs[REMIND_BEFORE_EVALUATION] = it }
+            institutionalMilestones?.let { prefs[REMIND_INSTITUTIONAL_MILESTONES] = it }
+            sundayDigest?.let { prefs[REMIND_SUNDAY_DIGEST] = it }
+        }
+    }
+
     override suspend fun replacePreferences(preferences: UserPreferences) {
         dataStore.edit { prefs ->
             prefs[THEME_MODE] = preferences.themeMode.name
@@ -77,6 +91,10 @@ class DataStorePreferencesRepository(
             studySuggestionsEnabled = this[STUDY_SUGGESTIONS_ENABLED] ?: true,
             activeTermId = this[ACTIVE_TERM_ID],
             lastBackupAt = this[LAST_BACKUP_AT]?.let(Instant::ofEpochMilli),
+            remindBeforeClass = this[REMIND_BEFORE_CLASS] ?: false,
+            remindBeforeEvaluation = this[REMIND_BEFORE_EVALUATION] ?: false,
+            remindInstitutionalMilestones = this[REMIND_INSTITUTIONAL_MILESTONES] ?: false,
+            remindSundayDigest = this[REMIND_SUNDAY_DIGEST] ?: false,
         )
     }
 
@@ -85,5 +103,9 @@ class DataStorePreferencesRepository(
         val STUDY_SUGGESTIONS_ENABLED = booleanPreferencesKey("study_suggestions_enabled")
         val ACTIVE_TERM_ID = longPreferencesKey("active_term_id")
         val LAST_BACKUP_AT = longPreferencesKey("last_backup_at_epoch_ms")
+        val REMIND_BEFORE_CLASS = booleanPreferencesKey("remind_before_class")
+        val REMIND_BEFORE_EVALUATION = booleanPreferencesKey("remind_before_evaluation")
+        val REMIND_INSTITUTIONAL_MILESTONES = booleanPreferencesKey("remind_institutional_milestones")
+        val REMIND_SUNDAY_DIGEST = booleanPreferencesKey("remind_sunday_digest")
     }
 }

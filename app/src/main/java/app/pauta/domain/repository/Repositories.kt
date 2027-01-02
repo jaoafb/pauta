@@ -109,5 +109,11 @@ interface PreferencesRepository {
     suspend fun setStudySuggestionsEnabled(enabled: Boolean)
     suspend fun setActiveTermId(termId: Long?)
     suspend fun recordBackupExport(exportedAt: Instant)
+    suspend fun setReminderFlags(
+        beforeClass: Boolean? = null,
+        beforeEvaluation: Boolean? = null,
+        institutionalMilestones: Boolean? = null,
+        sundayDigest: Boolean? = null,
+    ) {}
     suspend fun replacePreferences(preferences: UserPreferences)
 }

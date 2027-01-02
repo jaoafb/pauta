@@ -287,7 +287,17 @@ data class UserPreferences(
     val studySuggestionsEnabled: Boolean = true,
     val activeTermId: Long? = null,
     val lastBackupAt: Instant? = null,
-)
+    val remindBeforeClass: Boolean = false,
+    val remindBeforeEvaluation: Boolean = false,
+    val remindInstitutionalMilestones: Boolean = false,
+    val remindSundayDigest: Boolean = false,
+) {
+    val anyReminderEnabled: Boolean
+        get() = remindBeforeClass ||
+            remindBeforeEvaluation ||
+            remindInstitutionalMilestones ||
+            remindSundayDigest
+}
 
 // ---- Estruturas derivadas (nunca duplicadas no banco) ----------------------------------
 
