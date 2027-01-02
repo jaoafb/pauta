@@ -247,6 +247,7 @@ private fun PautaNavigationShell() {
                         onOpenPreferences = { nav.navigate(PautaRoutes.PREFERENCES) },
                         onOpenBackup = { nav.navigate(PautaRoutes.BACKUP) },
                         onOpenImport = { nav.navigate(PautaRoutes.IMPORT_DOCUMENT) },
+                        onCloseSemester = { nav.navigate(PautaRoutes.CLOSE_SEMESTER) },
                         onOpenCalendar = { navigateToTab(PautaTab.CALENDAR) },
                     )
                 }

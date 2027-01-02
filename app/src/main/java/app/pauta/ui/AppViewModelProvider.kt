@@ -25,6 +25,7 @@ object AppViewModelProvider {
                 preferencesRepository = c.preferencesRepository,
                 currentDate = c.currentDate,
                 currentTime = c.currentTime,
+                service = c.academicService,
                 officialTermBoundsLookup = { code -> c.institutionalCalendarSync.officialBounds(code) },
             )
         }

@@ -37,6 +37,7 @@ import app.pauta.R
 import app.pauta.domain.model.AgendaItemKind
 import app.pauta.domain.model.ClassOverrideType
 import app.pauta.domain.model.DayScheduleItem
+import app.pauta.domain.rules.RoutineGuardianAlert
 import app.pauta.ui.common.PautaFormatters
 import app.pauta.ui.components.LocalPautaBottomBarPadding
 import app.pauta.ui.components.PautaFichaCard
@@ -59,6 +60,7 @@ fun HomeRoute(
     onOpenPreferences: () -> Unit,
     onOpenBackup: () -> Unit,
     onOpenImport: () -> Unit,
+    onCloseSemester: () -> Unit,
     onOpenCalendar: () -> Unit,
 ) {
     val state by viewModel.uiState.collectAsStateWithLifecycle()
@@ -83,6 +85,25 @@ fun HomeRoute(
                 onOpenPreferences = onOpenPreferences,
             )
             Spacer(modifier = Modifier.height(PautaDimens.Space24))
+        }
+
+        state.guardianAlert?.let { alert ->
+            item(key = "guardian_${alert.key}") {
+                RoutineGuardianCard(
+                    alert = alert,
+                    onPrimaryAction = {
+                        when (alert) {
+                            is RoutineGuardianAlert.AttendanceRisk -> onOpenCourse(alert.courseId)
+                            is RoutineGuardianAlert.StudyWindowForAssessment -> viewModel.scheduleSuggestedStudy(alert)
+                            is RoutineGuardianAlert.TermEndingSoon -> onCloseSemester()
+                        }
+                    },
+                    onDismiss = { viewModel.dismissGuardianAlert(alert.key) },
+                    modifier = Modifier
+                        .padding(horizontal = PautaDimens.ScreenHorizontalPadding)
+                        .padding(bottom = PautaDimens.Space16),
+                )
+            }
         }
 
         if (!agenda.hasAnyCourses) {
@@ -167,6 +188,101 @@ fun HomeRoute(
                         .padding(bottom = PautaDimens.Space12),
                 )
             }
+        }
+    }
+}
+
+@Composable
+private fun RoutineGuardianCard(
+    alert: RoutineGuardianAlert,
+    onPrimaryAction: () -> Unit,
+    onDismiss: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val colors = PautaTheme.colors
+    val tabLabel = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk -> "Frequência"
+        is RoutineGuardianAlert.StudyWindowForAssessment -> "Sugestão de estudo"
+        is RoutineGuardianAlert.TermEndingSoon -> "Fim do período"
+    }
+    val container = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk -> colors.categoryAssessment
+        is RoutineGuardianAlert.StudyWindowForAssessment -> colors.categoryStudy
+        is RoutineGuardianAlert.TermEndingSoon -> colors.categoryClass
+    }
+    val contentColor = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk -> colors.textOnPastel
+        else -> colors.textPrimary
+    }
+    val title = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk -> if (alert.isExceeded) {
+            "Limite de faltas excedido em ${alert.courseName}"
+        } else {
+            "Restam ${alert.remainingHours}h de falta em ${alert.courseName}"
+        }
+        is RoutineGuardianAlert.StudyWindowForAssessment -> {
+            val whenLabel = when (alert.daysUntil) {
+                0L -> "hoje"
+                1L -> "amanhã"
+                else -> "em ${alert.daysUntil} dias"
+            }
+            "${alert.assessmentTitle} $whenLabel"
+        }
+        is RoutineGuardianAlert.TermEndingSoon -> when {
+            alert.daysRemaining > 1L -> "${alert.termCode} encerra em ${alert.daysRemaining} dias"
+            alert.daysRemaining == 1L -> "${alert.termCode} encerra amanhã"
+            alert.daysRemaining == 0L -> "${alert.termCode} encerra hoje"
+            else -> "${alert.termCode} já chegou ao fim"
+        }
+    }
+    val body = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk ->
+            "Limite calculado de ${alert.limitHours}h. Confira seus registros para manter a frequência acima de 75%."
+        is RoutineGuardianAlert.StudyWindowForAssessment -> {
+            val dayText = PautaFormatters.formatCompactDateRange(alert.suggestedDate, null)
+            "Você tem ${alert.durationMinutes} min livres em $dayText (${PautaFormatters.formatTime(alert.startTime)}–${PautaFormatters.formatTime(alert.endTime)})."
+        }
+        is RoutineGuardianAlert.TermEndingSoon ->
+            "Quando concluir as avaliações, você pode consolidar as notas no Histórico e abrir o próximo semestre."
+    }
+    val actionLabel = when (alert) {
+        is RoutineGuardianAlert.AttendanceRisk -> "Abrir disciplina"
+        is RoutineGuardianAlert.StudyWindowForAssessment -> "Agendar estudo"
+        is RoutineGuardianAlert.TermEndingSoon -> "Encerrar semestre"
+    }
+
+    PautaFichaCard(
+        modifier = modifier,
+        containerColor = container,
+        borderColor = contentColor.copy(alpha = 0.14f),
+        cornerRadius = PautaDimens.Radius24,
+        contentPadding = PaddingValues(PautaDimens.Space16),
+        tabLabel = tabLabel,
+    ) {
+        Text(
+            text = title,
+            style = PautaTextStyles.Label16.copy(color = contentColor),
+        )
+        Spacer(modifier = Modifier.height(4.dp))
+        Text(
+            text = body,
+            style = PautaTextStyles.Body14.copy(color = contentColor.copy(alpha = 0.85f)),
+        )
+        Spacer(modifier = Modifier.height(PautaDimens.Space12))
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(PautaDimens.Space8),
+        ) {
+            PautaTextButton(
+                text = actionLabel,
+                onClick = onPrimaryAction,
+                color = if (alert is RoutineGuardianAlert.AttendanceRisk) colors.textOnPastel else colors.actionAccent,
+            )
+            PautaTextButton(
+                text = "Dispensar",
+                onClick = onDismiss,
+                color = contentColor.copy(alpha = 0.7f),
+            )
         }
     }
 }
