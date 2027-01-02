@@ -524,7 +524,7 @@ object SigaaUfrnParser {
                 "REP", "REPN", "REPF", "REPMF", "REPROVADO", "REPROVADA" -> CourseStatus.FAILED
                 "TRANC", "TRANCADO", "TRANCADA" -> CourseStatus.WITHDRAWN
                 "CANC", "CANCELADO", "CANCELADA" -> CourseStatus.CANCELED
-                "DISP", "DISPENSADO", "DISPENSADA", "APROVEITADO", "INCORP", "CUMPRIDO" -> CourseStatus.EXEMPT
+                "DISP", "DISPENSADO", "DISPENSADA", "APROVEITADO", "INCORP", "CUMPRIDO", "CUMP", "TRANS" -> CourseStatus.EXEMPT
                 "MATR", "MATRICULADO", "MATRICULADA" -> CourseStatus.IN_PROGRESS
                 else -> null
             }

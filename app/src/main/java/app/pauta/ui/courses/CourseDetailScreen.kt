@@ -365,6 +365,8 @@ fun CourseDetailRoute(
                             )
                         }
                         Spacer(modifier = Modifier.height(PautaDimens.Space12))
+                        val displayAverage = details.gradeSummary.partialAverage ?: details.course.finalGrade
+                        val isConsolidatedFinal = details.gradeSummary.partialAverage == null && details.course.finalGrade != null
                         Row(
                             verticalAlignment = Alignment.Bottom,
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -372,7 +374,7 @@ fun CourseDetailRoute(
                         ) {
                             Column {
                                 Text(
-                                    text = "Média parcial",
+                                    text = if (isConsolidatedFinal) "Média final" else "Média parcial",
                                     style = PautaTextStyles.Caption13.copy(color = colors.textSecondary),
                                 )
                                 Box {
@@ -384,7 +386,7 @@ fun CourseDetailRoute(
                                         )
                                     }
                                     Text(
-                                        text = PautaFormatters.formatGrade(details.gradeSummary.partialAverage),
+                                        text = PautaFormatters.formatGrade(displayAverage),
                                         style = PautaTextStyles.NumberHighlight45.copy(color = colors.textPrimary),
                                         modifier = Modifier.graphicsLayer {
                                             if (gradeAnimTick > 0) {
@@ -400,6 +402,7 @@ fun CourseDetailRoute(
                                 }
                             }
                             val statusNote = when {
+                                isConsolidatedFinal -> "Consolidada (Histórico)"
                                 details.gradeSummary.gradedCount == 0 -> "Nenhuma nota lançada"
                                 details.gradeSummary.meetsDirectApproval == true -> "Rendimento suficiente"
                                 details.gradeSummary.eligibleForMakeup == true -> "Elegível à reposição"

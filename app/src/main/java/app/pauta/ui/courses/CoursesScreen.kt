@@ -195,13 +195,19 @@ private fun CourseCard(
         }
         Spacer(modifier = Modifier.height(PautaDimens.Space16))
         // Regra de adaptação: empilha indicadores se fonte ampliada ou largura estreita.
+        val displayAverage = model.gradeSummary.partialAverage ?: model.course.finalGrade
+        val averageLabel = if (model.gradeSummary.partialAverage == null && model.course.finalGrade != null) {
+            "Média final"
+        } else {
+            "Média parcial"
+        }
         BoxWithConstraints(modifier = Modifier.fillMaxWidth()) {
             val shouldStack = fontScale > 1.35f || maxWidth < 260.dp
             if (shouldStack) {
                 Column(verticalArrangement = Arrangement.spacedBy(PautaDimens.Space8)) {
                     MetricBlock(
-                        label = "Média parcial",
-                        value = PautaFormatters.formatGrade(model.gradeSummary.partialAverage),
+                        label = averageLabel,
+                        value = PautaFormatters.formatGrade(displayAverage),
                         valueColor = colors.textPrimary,
                     )
                     MetricBlock(
@@ -216,8 +222,8 @@ private fun CourseCard(
                     modifier = Modifier.fillMaxWidth(),
                 ) {
                     MetricBlock(
-                        label = "Média parcial",
-                        value = PautaFormatters.formatGrade(model.gradeSummary.partialAverage),
+                        label = averageLabel,
+                        value = PautaFormatters.formatGrade(displayAverage),
                         valueColor = colors.textPrimary,
                         modifier = Modifier.weight(1f),
                     )
