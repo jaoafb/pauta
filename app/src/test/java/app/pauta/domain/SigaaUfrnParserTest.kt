@@ -108,6 +108,60 @@ class SigaaUfrnParserTest {
     }
 
     @Test
+    fun ignoresSigaaLegendStripsFrequencyAndGluedDecimalsAndSkipsIndeferidoInAtestado() {
+        val realStyleHistorico = """
+            UNIVERSIDADE FEDERAL DO RIO GRANDE DO NORTE
+            SISTEMA INTEGRADO DE GESTÃO DE ATIVIDADES ACADÊMICAS - SIGAA
+            HISTÓRICO ESCOLAR
+
+            2026.2
+            COM0101 • COMUNICAÇÃO, DIREITOS HUMANOS E POLÍTICAS PÚBLICAS 60 01 88.010.0 10.0 APR
+            DIR0102 INTRODUÇÃO AO ESTUDO DO DIREITO II 60 01 97.0 5.0 7.0 APR
+            DIR0103 DIREITO CONSTITUCIONAL I 60 01 100.0 10.0 10.0 APR
+
+            2026.1
+            DIR0050 FILOSOFIA GERAL E DO DIREITO 60 01 100.0 7.7 9.2 APR
+
+            Legenda
+            APR Aprovado por média Aluno com média maior ou igual a 6,0
+            APRN Aprovado por nota mínima Aluno com média entre 5,0 e 6,0 e nota mínima superior a 3,0 após a substituição.
+            CANC Cancelado Matrícula em turma cancelada.
+            DISP Dispensado Aproveitou o componente e foi dispensado.
+            MATR Matriculado na turma.
+            REPMF Reprovado por média e falta Aluno com média inferior a 5,0 além de não atender aos critérios de assiduidade.
+            TRANC Trancado Matrícula em turma trancada.
+            Incorporado Fez o componente durante mobilidade estudantil.
+        """.trimIndent()
+
+        val parsed = SigaaUfrnParser.parse(realStyleHistorico, "historico_real_layout.pdf", "h999")
+        assertEquals(4, parsed.courses.size)
+
+        val com = parsed.courses[0]
+        assertEquals("COMUNICAÇÃO, DIREITOS HUMANOS E POLÍTICAS PÚBLICAS", com.name)
+        assertEquals(BigDecimal("10.0"), com.finalGrade)
+
+        val ied2 = parsed.courses[1]
+        assertEquals("INTRODUÇÃO AO ESTUDO DO DIREITO II", ied2.name)
+        assertEquals(BigDecimal("7.0"), ied2.finalGrade)
+
+        val fil = parsed.courses[3]
+        assertEquals("FILOSOFIA GERAL E DO DIREITO", fil.name)
+        assertEquals(BigDecimal("9.2"), fil.finalGrade)
+
+        // Atestado com disciplina INDEFERIDO deve ignorar a indeferida
+        val atestadoComIndeferido = """
+            UNIVERSIDADE FEDERAL DO RIO GRANDE DO NORTE
+            SIGAA - ATESTADO DE MATRÍCULA
+            Período Letivo: 2027.1
+            DIR0201 - DIREITO CIVIL II | Turma 01 | 60h | 24M12 | MATRICULADO
+            DIR0299 - DIREITO TRIBUTÁRIO | Turma 01 | 60h | 35T34 | INDEFERIDO
+        """.trimIndent()
+        val parsedAtestado = SigaaUfrnParser.parse(atestadoComIndeferido, "atestado_indef.pdf", "a999")
+        assertEquals(1, parsedAtestado.courses.size)
+        assertEquals("DIR0201", parsedAtestado.courses.single().code)
+    }
+
+    @Test
     fun rejectsUnrecognizedOrEmptyTextDeterministically() {
         try {
             SigaaUfrnParser.parse("   ", "vazio.pdf", "000")

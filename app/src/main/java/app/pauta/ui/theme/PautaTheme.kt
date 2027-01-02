@@ -17,6 +17,9 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.platform.LocalView
 import androidx.core.view.WindowCompat
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import app.pauta.domain.model.ThemeMode
 
 val LocalPautaColors = staticCompositionLocalOf { PautaLightColors }
@@ -115,8 +118,9 @@ fun PautaTheme(
 @Composable
 fun PautaSystemBars(isDarkTheme: Boolean) {
     val view = LocalView.current
+    val lifecycleOwner = LocalLifecycleOwner.current
     if (!view.isInEditMode) {
-        DisposableEffect(isDarkTheme, view) {
+        DisposableEffect(isDarkTheme, view, lifecycleOwner) {
             val activity = view.context as? Activity
             val componentActivity = activity as? ComponentActivity
             val applyBars = {
@@ -136,9 +140,18 @@ fun PautaSystemBars(isDarkTheme: Boolean) {
                 }
             }
             applyBars()
-            // Reaplica após ViewRootImpl/SplashScreen no Android 17 / One UI 9.0.
+            // Reaplica após ViewRootImpl/SplashScreen e ao retornar de seletores do sistema (SAF).
             view.post { applyBars() }
-            onDispose { }
+            val observer = LifecycleEventObserver { _, event ->
+                if (event == Lifecycle.Event.ON_RESUME) {
+                    applyBars()
+                    view.post { applyBars() }
+                }
+            }
+            lifecycleOwner.lifecycle.addObserver(observer)
+            onDispose {
+                lifecycleOwner.lifecycle.removeObserver(observer)
+            }
         }
     }
 }

@@ -26,7 +26,16 @@ object SigaaUfrnParser {
     private val courseCodeRegex = Regex("""\b([A-Z]{2,5}\d{3,5})\b""")
     private val sigaaScheduleTokenRegex = Regex("""\b([2-7]+)([MTN])([1-6]+)\b""")
     private val workloadRegex = Regex("""\b(\d{2,3})\s*h?\b""", RegexOption.IGNORE_CASE)
-    private val gradeTokenRegex = Regex("""^(\d{1,2}[.,]\d{1,2}|--|-|—)$""")
+    private val gluedDecimalRegex = Regex("""(\d{1,3}[.,]\d)(?=\d{1,2}[.,]\d)""")
+    private val anyNumericColumnRegex = Regex("""^(\d{1,3}[.,]\d{1,2}%?|\d{1,3}%|\d{2,3}h?|T?\d{1,2}|--|-|—)$""", RegexOption.IGNORE_CASE)
+    private val atestadoExcludedStatusRegex = Regex(
+        """\b(INDEFERID[OA]|EXCLUID[OA]|DESISTENCIA|CANCELAD[OA]|TRANCAD[OA]|EM\s+ESPERA|NAO\s+MATRICULAD[OA])\b""",
+        RegexOption.IGNORE_CASE,
+    )
+    private val legendStartSiglas = setOf(
+        "APR", "APRN", "REP", "REPN", "REPF", "REPMF", "REPNF",
+        "CANC", "DISP", "MATR", "TRANC", "INCORP", "INCORPORADO", "EQUIV", "CUMPRIDO",
+    )
     private val indicatorLineRegex = Regex(
         """\b(IEAN|MCN|IEA|MC)\b\s*[:=\-]?\s*(\d{1,4}[.,]\d{1,4})""",
         RegexOption.IGNORE_CASE,
@@ -186,9 +195,11 @@ object SigaaUfrnParser {
                         i++
                     }
                 }
-                val parsed = parseAtestadoLine(termCode, code, combined)
-                if (parsed != null) {
-                    courses.add(parsed)
+                if (!atestadoExcludedStatusRegex.containsMatchIn(normalizeAsciiUpper(combined))) {
+                    val parsed = parseAtestadoLine(termCode, code, combined)
+                    if (parsed != null) {
+                        courses.add(parsed)
+                    }
                 }
             }
             i++
@@ -272,9 +283,12 @@ object SigaaUfrnParser {
 
         var currentTerm: String? = null
         val seenTerms = linkedSetOf<String>()
+        var reachedTrailingSection = false
 
         for (line in lines) {
-            // 1. Indicadores oficiais explícitos (MC, MCN, IEA, IEAN)
+            val upper = normalizeAsciiUpper(line)
+
+            // 1. Indicadores oficiais explícitos (MC, MCN, IEA, IEAN) podem aparecer no topo ou rodapé
             for (match in indicatorLineRegex.findAll(line)) {
                 val type = when (match.groupValues[1].uppercase(Locale.ROOT)) {
                     "MC" -> AcademicIndicatorType.MC
@@ -290,7 +304,13 @@ object SigaaUfrnParser {
                 }
             }
 
-            if (isHeaderOrMetadataLine(line)) continue
+            if (isHistoricoTrailingSectionHeader(upper)) {
+                reachedTrailingSection = true
+                continue
+            }
+            if (reachedTrailingSection || isHeaderOrMetadataLine(line) || isLegendExplanationLine(upper)) {
+                continue
+            }
 
             // 2. Cabeçalho isolado de semestre (ex.: "2026.2" ou "Período: 2026.2")
             val lineTerms = termCodeRegex.findAll(line).map { it.groupValues[1] }.toList()
@@ -305,9 +325,9 @@ object SigaaUfrnParser {
             if (statusHit != null) {
                 val rowTerm = lineTerms.firstOrNull() ?: currentTerm
                 if (rowTerm != null) {
-                    seenTerms.add(rowTerm)
                     val record = parseHistoricoRow(rowTerm, line, statusHit)
                     if (record != null) {
+                        seenTerms.add(rowTerm)
                         courses.add(record)
                     }
                 }
@@ -342,7 +362,8 @@ object SigaaUfrnParser {
         statusHit: Pair<String, CourseStatus>,
     ): ParsedCourseRecord? {
         val (statusToken, status) = statusHit
-        var working = line
+        // Separa colunas decimais coladas pelo PDFBox (ex.: "88.010.0" -> "88.0 10.0")
+        var working = gluedDecimalRegex.replace(line, "$1 ")
             .replaceFirst(termCode, " ")
             .replace(Regex("""\b${Regex.escape(statusToken)}\b""", RegexOption.IGNORE_CASE), " ")
             .trim()
@@ -358,29 +379,37 @@ object SigaaUfrnParser {
             .filter { it.isNotBlank() }
 
         var grade: BigDecimal? = null
+        var gradeExplicitlyAbsent = false
         var invalidReason: String? = null
         var workload: Int? = null
-        val nameTokens = mutableListOf<String>()
-
-        // Percorre de trás para frente para identificar nota e carga horária antes do nome
         val consumedIndices = mutableSetOf<Int>()
+
+        // Percorre de trás para frente: a coluna decimal mais à direita é a média final do aluno;
+        // colunas decimais anteriores (ex.: Frequência 100.0 / 97.0 / 88.0 ou média da turma) são descartadas do título.
+        val decimalTokenRegex = Regex("""^\d{1,3}[.,]\d{1,2}$""")
         for (idx in tokens.indices.reversed()) {
             val tok = tokens[idx].trim(',', ';')
-            if (grade == null && invalidReason == null && gradeTokenRegex.matches(tok)) {
-                if (tok == "--" || tok == "-" || tok == "—") {
-                    consumedIndices.add(idx)
-                    continue
+            if (tok == "--" || tok == "-" || tok == "—") {
+                if (grade == null && invalidReason == null) {
+                    gradeExplicitlyAbsent = true
                 }
+                consumedIndices.add(idx)
+                continue
+            }
+            if (decimalTokenRegex.matches(tok)) {
                 val parsed = parseDecimal(tok)
-                if (parsed != null) {
-                    if (parsed < BigDecimal.ZERO || parsed > BigDecimal("10.0")) {
+                if (parsed != null && grade == null && !gradeExplicitlyAbsent && invalidReason == null) {
+                    if (parsed < BigDecimal.ZERO) {
                         invalidReason = "Nota fora do intervalo 0,0–10,0 ($tok)."
-                    } else {
+                    } else if (parsed <= BigDecimal("10.0")) {
                         grade = parsed.setScale(1, RoundingMode.HALF_UP)
+                    } else if (parsed <= BigDecimal("20.0")) {
+                        // Nota claramente inválida (ex.: 12,5 ou 15,0), distinta de frequência (ex.: 88.0 / 100.0)
+                        invalidReason = "Nota fora do intervalo 0,0–10,0 ($tok)."
                     }
-                    consumedIndices.add(idx)
-                    continue
                 }
+                consumedIndices.add(idx)
+                continue
             }
             if (workload == null) {
                 val chMatch = Regex("""^(\d{2,3})h?$""", RegexOption.IGNORE_CASE).matchEntire(tok)
@@ -393,17 +422,32 @@ object SigaaUfrnParser {
             }
         }
 
+        // Coleta apenas o nome da disciplina, parando ao atingir a região de colunas numéricas
+        val nameTokens = mutableListOf<String>()
+        var hitNumericColumns = false
         for (idx in tokens.indices) {
-            if (idx !in consumedIndices) {
-                val tok = tokens[idx]
-                if (!Regex("""^T?\d{1,2}$""").matches(tok)) {
-                    nameTokens.add(tok)
+            val rawTok = tokens[idx]
+            val cleanTok = rawTok.trim(',', ';')
+            if (idx in consumedIndices || anyNumericColumnRegex.matches(cleanTok)) {
+                if (nameTokens.isNotEmpty()) {
+                    hitNumericColumns = true
                 }
+                continue
+            }
+            if (hitNumericColumns) continue
+            val stripped = rawTok.trimStart('•', '*', '·', '▪', '–', '-')
+            if (stripped.isNotBlank()) {
+                nameTokens.add(stripped)
             }
         }
 
-        val cleanName = nameTokens.joinToString(" ").trim(' ', '-', '–', ',', ';')
+        val cleanName = nameTokens.joinToString(" ").trim(' ', '-', '–', ',', ';', '•', '*')
         if (cleanName.length < 2 && code == null) return null
+
+        // Rejeita linhas descritivas de legenda sem código de disciplina nem colunas numéricas
+        if (code == null && workload == null && grade == null && !gradeExplicitlyAbsent && invalidReason == null) {
+            return null
+        }
 
         if (!TermCodeValidator.isValid(termCode)) {
             invalidReason = invalidReason ?: "Período letivo inválido ($termCode)."
@@ -420,6 +464,27 @@ object SigaaUfrnParser {
             schedules = emptyList(), // Histórico NUNCA inventa horários
             invalidReason = invalidReason,
         )
+    }
+
+    private fun isHistoricoTrailingSectionHeader(upper: String): Boolean =
+        upper == "LEGENDA" ||
+            upper.startsWith("LEGENDA ") ||
+            upper.startsWith("LEGENDA:") ||
+            upper.startsWith("SIGLA ") ||
+            upper.contains("COMPONENTES CURRICULARES OBRIGATORIOS PENDENTES") ||
+            upper.contains("COMPONENTES OBRIGATORIOS PENDENTES") ||
+            upper.contains("OBSERVACOES") ||
+            upper.startsWith("ATENCAO:") ||
+            upper.startsWith("PARA VERIFICAR A AUTENTICIDADE")
+
+    private fun isLegendExplanationLine(upper: String): Boolean {
+        val firstToken = upper.split(Regex("""\s+""")).firstOrNull()?.trim(':', '-', '.', ',') ?: return false
+        if (firstToken in legendStartSiglas) return true
+        return upper.contains("ALUNO COM MEDIA") ||
+            upper.contains("MATRICULA EM TURMA") ||
+            upper.contains("APROVEITOU O COMPONENTE") ||
+            upper.contains("CRITERIOS DE ASSIDUIDADE") ||
+            upper.contains("MOBILIDADE ESTUDANTIL")
     }
 
     private fun extractReferenceTermCode(lines: List<String>): String? {
